@@ -68,7 +68,9 @@ public static class ClassReportExport
         {
             XlsxCell.Num(h.QuestionId), XlsxCell.Str(h.Hidden ? $"{h.Content} (đã ẩn)" : h.Content), XlsxCell.Str(h.ChapterName ?? "—"),
             XlsxCell.Str(h.Level ?? "—"), XlsxCell.Num(h.Answers), XlsxCell.Num(h.Correct), XlsxCell.Num(h.Rate),
-            XlsxCell.Str(h.Distractor ?? "—"), XlsxCell.Num(h.DistractorCount)
+            XlsxCell.Str(h.Distractor ?? "—"), XlsxCell.Num(h.DistractorCount),
+            // To-be T21: điểm trung bình câu (%, tính cả đúng một phần) và thời gian trung vị (giây)
+            XlsxCell.Num(h.AverageScore), XlsxCell.Num(h.MedianTimeMs == null ? null : decimal.Round(h.MedianTimeMs.Value / 1000m, 1))
         }).ToList();
 
         // 4. Thông tin
@@ -102,8 +104,9 @@ public static class ClassReportExport
             new XlsxSheet(RankingSheet, rankingHeaders, rankingRows, rankingWidths),
             new XlsxSheet(ChapterSheet, ["Chương", "Số câu đã làm", "Số câu đúng", "Tỉ lệ đúng (%)", "Học viên có dữ liệu", "Số học viên \"Yếu\"", "Học viên \"Yếu\""],
                 chapterRows, [30, 14, 12, 14, 18, 18, 60]),
-            new XlsxSheet(HardSheet, ["Mã câu", "Nội dung (≤ 200 ký tự)", "Chương", "Mức độ", "Số lượt", "Số đúng", "Tỉ lệ đúng (%)", "Đáp án nhiễu chọn nhiều nhất", "Số lần chọn đáp án nhiễu"],
-                hardRows, [9, 60, 24, 12, 9, 9, 14, 36, 14]),
+            new XlsxSheet(HardSheet, ["Mã câu", "Nội dung (≤ 200 ký tự)", "Chương", "Mức độ", "Số lượt", "Số đúng", "Tỉ lệ đúng (%)", "Đáp án nhiễu chọn nhiều nhất", "Số lần chọn đáp án nhiễu",
+                "Điểm trung bình câu (%)", "Thời gian trung vị (giây)"],
+                hardRows, [9, 60, 24, 12, 9, 9, 14, 36, 14, 14, 14]),
             new XlsxSheet(InfoSheet, ["Mục", "Giá trị"],
                 infoRows.Select(x => (IReadOnlyList<XlsxCell>)new[] { XlsxCell.Str(x.Item1), XlsxCell.Str(x.Item2) }).ToList(), [34, 110]),
         ];

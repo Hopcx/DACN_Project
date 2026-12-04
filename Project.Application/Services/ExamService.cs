@@ -33,6 +33,7 @@ namespace Project.Application.Services
                 ScoreMethodId = x.ScoreMethodId,
                 MaximmumMark = x.MaximmumMark,
                 PassMark = x.PassMark,
+                ScoringPolicy = x.ScoringPolicy,
                 Duration = x.Duration
             }).ToList();
         }
@@ -56,6 +57,7 @@ namespace Project.Application.Services
                 ScoreMethodId = item.ScoreMethodId,
                 MaximmumMark = item.MaximmumMark,
                 PassMark = item.PassMark,
+                ScoringPolicy = item.ScoringPolicy,
                 Duration = item.Duration
             };
         }
@@ -75,6 +77,7 @@ namespace Project.Application.Services
                 ScoreMethodId = dto.ScoreMethodId,
                 MaximmumMark = dto.MaximmumMark,
                 PassMark = dto.PassMark,
+                ScoringPolicy = dto.ScoringPolicy ?? 0,
                 Duration = dto.Duration
             };
 
@@ -95,6 +98,7 @@ namespace Project.Application.Services
                 ScoreMethodId = created.ScoreMethodId,
                 MaximmumMark = created.MaximmumMark,
                 PassMark = created.PassMark,
+                ScoringPolicy = created.ScoringPolicy,
                 Duration = created.Duration
             };
         }
@@ -102,6 +106,8 @@ namespace Project.Application.Services
         public async Task<ExamResponseDto?> UpdateAsync(int id, ExamCreateDto dto)
         {
             Validate(dto);
+            // Review T21 N5: không gửi scoringPolicy → giữ cách chấm hiện tại (không âm thầm về chấm cả câu)
+            var scoringPolicy = dto.ScoringPolicy ?? (await _repository.GetExamByIdAsync(id))?.ScoringPolicy ?? 0;
             var entity = new Exam
             {
                 Name = dto.Name.Trim(),
@@ -114,6 +120,7 @@ namespace Project.Application.Services
                 ScoreMethodId = dto.ScoreMethodId,
                 MaximmumMark = dto.MaximmumMark,
                 PassMark = dto.PassMark,
+                ScoringPolicy = scoringPolicy,
                 Duration = dto.Duration
             };
 
@@ -134,6 +141,7 @@ namespace Project.Application.Services
                 ScoreMethodId = updated.ScoreMethodId,
                 MaximmumMark = updated.MaximmumMark,
                 PassMark = updated.PassMark,
+                ScoringPolicy = updated.ScoringPolicy,
                 Duration = updated.Duration
             };
         }
@@ -150,7 +158,8 @@ namespace Project.Application.Services
                 dto.NumberOfQuestions <= 0 || dto.NumberOfRepeat < 1 || dto.Duration <= 0 ||
                 !double.IsFinite(dto.MaximmumMark) || dto.MaximmumMark <= 0 ||
                 !double.IsFinite(dto.PassMark) || dto.PassMark <= 0 || dto.PassMark > dto.MaximmumMark ||
-                dto.ScoreMethodId < 1 || (dto.Status is not null and not 1 and not 2))
+                dto.ScoreMethodId < 1 || (dto.Status is not null and not 1 and not 2) ||
+                !ScoringPolicies.IsValidExamValue(dto.ScoringPolicy ?? 0))   // T21
                 throw new ArgumentException("Cấu hình bài thi không hợp lệ.");
         }
     }

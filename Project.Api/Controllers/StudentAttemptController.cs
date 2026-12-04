@@ -33,6 +33,8 @@ public class StudentAttemptController : ControllerBase
     private static AttemptSnapshot Snapshot(ExamAttempt row) => JsonSerializer.Deserialize<AttemptSnapshot>(row.SnapshotJson, Json)!;
     private static IReadOnlyList<AttemptAnswerDto> Draft(ExamAttempt row) =>
         JsonSerializer.Deserialize<List<AttemptAnswerDto>>(row.DraftJson, Json)!;
+    // T21: ân hạn khi kẹp thời gian làm câu (độ trễ mạng giữa đồng hồ client và lúc server nhận)
+    private static readonly TimeSpan TimingGrace = TimeSpan.FromSeconds(5);
 
     private object PublicState(ExamAttempt row, DateTime now)
     {
@@ -139,6 +141,7 @@ public class StudentAttemptController : ControllerBase
         var answers = JsonSerializer.Deserialize<List<AttemptAnswerDto>>(row.Submission.AnswersJson, Json)
             ?? new List<AttemptAnswerDto>();
         var byQuestion = answers.ToDictionary(x => x.QuestionId);
+        var partial = ScoringPolicies.IsPartial(snapshot);   // To-be T21
         var questions = snapshot.Questions.Select(question =>
         {
             var answer = byQuestion.GetValueOrDefault(question.Id) ?? new AttemptAnswerDto(question.Id, Array.Empty<Guid>());
@@ -159,6 +162,10 @@ public class StudentAttemptController : ControllerBase
             correctItems = AnswerGrading.CorrectItems(question),
             matches = AttemptSnapshotFactory.MatchesFor(question),
             isCorrect = AnswerGrading.IsCorrect(question, answer),
+            // To-be T21: chấm theo cách chấm chụp trong snapshot — tỉ lệ, điểm đạt được / điểm câu, thời gian làm câu
+            scoreFraction = AnswerGrading.ScoreFraction(question, answer, partial), point = question.Point,
+            earnedPoints = decimal.Round(AttemptScoring.QuestionPoints(question, answer, partial), 2, MidpointRounding.ToEven),
+            timeMs = answer.TimeMs,
             // To-be T4: lời giải mở cùng điều kiện với đáp án đúng; snapshot v1 không có → null
             explanation = question.Explanation,
             // To-be T15: media của câu, cùng điều kiện mở review
@@ -167,6 +174,7 @@ public class StudentAttemptController : ControllerBase
         }).ToList();
         return Ok(ApiResponse<object>.Ok(new {
             attemptId = row.Id, state = row.State, reviewedFrom = "attemptSnapshot", snapshotVersion = snapshot.Version,
+            scoringPolicy = partial ? ScoringPolicies.Partial : ScoringPolicies.AllOrNothing,   // To-be T21
             questions,
             groups = AttemptSnapshotFactory.GroupsForStudent(snapshot, MediaUrlFactory.For(_media, row.UserId))   // To-be T18
         }));
@@ -303,6 +311,8 @@ public class StudentAttemptController : ControllerBase
         IReadOnlyList<AttemptAnswerDto> draft;
         try { draft = AttemptSnapshotFactory.ValidateDraft(Snapshot(row), request.Answers); }
         catch (ArgumentException) { return BadRequest(ApiResponse<string>.Fail("INVALID_SELECTION")); }
+        // T21 (QT21-5): thời gian làm câu kẹp theo thời gian thực đã trôi (+ ân hạn); câu không gửi giữ giá trị cũ
+        draft = AnswerTiming.Clamp(draft, Draft(row), now - row.StartedAtUtc + TimingGrace);
         row.DraftJson = JsonSerializer.Serialize(draft, Json);
         row.Revision++;
         await _db.SaveChangesAsync(); await tx.CommitAsync();

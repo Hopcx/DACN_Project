@@ -36,14 +36,19 @@ public static class AttemptScoring
         var answers = AttemptSnapshotFactory.ValidateDraft(snapshot, savedAnswers)
             .ToDictionary(x => x.QuestionId);
         decimal raw = 0;
+        var partial = ScoringPolicies.IsPartial(snapshot);
         foreach (var question in snapshot.Questions)
         {
-            // All-or-nothing for every supported question type (T16: short answer matches an accepted answer).
-            if (AnswerGrading.IsCorrect(question, answers[question.Id]))
-                raw = checked(raw + Convert.ToDecimal(question.Point));
+            // T21: điểm câu = Point × tỉ lệ (cách chấm chụp trong snapshot; v1–v7 = tất cả-hoặc-không như trước).
+            // Cộng giá trị chính xác, chỉ làm tròn tổng (như trước T21).
+            raw = checked(raw + QuestionPoints(question, answers[question.Id], partial));
         }
         // Testify uses Math.Round(score, 2) and compares before rounding.
         return new AttemptScore(raw, decimal.Round(raw, 2, MidpointRounding.ToEven),
             raw >= Convert.ToDecimal(passMark));
     }
+
+    /// <summary>T21: điểm đạt được của một câu (chưa làm tròn) = Point × ScoreFraction.</summary>
+    public static decimal QuestionPoints(AttemptQuestionSnapshot question, AttemptAnswerDto? answer, bool partial) =>
+        Convert.ToDecimal(question.Point) * AnswerGrading.ScoreFraction(question, answer, partial);
 }

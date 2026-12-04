@@ -388,6 +388,9 @@ namespace Project.Infrastructure.Migrations
                     b.Property<int?>("ScoreMethodId")
                         .HasColumnType("int");
 
+                    b.Property<byte>("ScoringPolicy")
+                        .HasColumnType("tinyint");
+
                     b.Property<byte>("Status")
                         .HasColumnType("tinyint");
 
@@ -1143,6 +1146,10 @@ namespace Project.Infrastructure.Migrations
                     b.Property<int>("Revision")
                         .HasColumnType("int");
 
+                    b.Property<decimal?>("Score")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
                     b.Property<string>("SnapshotJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1451,6 +1458,10 @@ namespace Project.Infrastructure.Migrations
                     b.Property<bool>("IsCorrect")
                         .HasColumnType("bit");
 
+                    b.Property<decimal>("ScoreFraction")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("decimal(5,4)");
+
                     b.Property<string>("SelectedAnswerIdsJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1464,6 +1475,9 @@ namespace Project.Infrastructure.Migrations
                     b.Property<string>("TagIdsJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("TimeOnQuestionMs")
+                        .HasColumnType("int");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");

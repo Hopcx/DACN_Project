@@ -18,6 +18,10 @@ public class QuestionOutcome
     public int? ChapterId { get; set; }
     public string TagIdsJson { get; set; } = "[]";
     public bool IsCorrect { get; set; }
+    // To-be T21 (QT21-3): tỉ lệ điểm của câu 0–1 (chấm từng phần); IsCorrect = đúng hoàn toàn (ScoreFraction = 1)
+    public decimal ScoreFraction { get; set; }
+    // To-be T21 (QT21-5): thời gian câu hiện trên màn hình (ms, client báo, server kẹp); NULL = không có số liệu
+    public int? TimeOnQuestionMs { get; set; }
     public bool IsAnswered { get; set; }
     public string SelectedAnswerIdsJson { get; set; } = "[]";
     // To-be T16 (QT16-4): bài làm câu điền ngắn đã chuẩn hóa (≤ 200 ký tự); loại khác NULL

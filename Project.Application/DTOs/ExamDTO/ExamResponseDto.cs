@@ -13,6 +13,8 @@ namespace Project.Application.DTOs.ExamDTO
         public int? ScoreMethodId { get; set; }
         public double MaximmumMark { get; set; }
         public double PassMark { get; set; }
+        /// <summary>T21: 0 = chấm cả câu, 1 = chấm từng phần (câu nhiều mệnh đề, ghép cặp).</summary>
+        public byte ScoringPolicy { get; set; }
         public int Duration { get; set; }
     }
 }

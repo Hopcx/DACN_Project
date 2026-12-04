@@ -5,10 +5,12 @@ namespace Project.Application.Services;
 
 /// <summary>Kết quả một câu của một lượt/phiên đã chốt (To-be T11).</summary>
 public sealed record QuestionOutcomeResult(Guid SnapshotQuestionId, int SourceQuestionId, int? ChapterId,
-    IReadOnlyList<int> TagIds, bool IsCorrect, bool IsAnswered, IReadOnlyList<int> SelectedSourceAnswerIds, bool FromSnapshot, string? AnswerText = null);
+    IReadOnlyList<int> TagIds, bool IsCorrect, bool IsAnswered, IReadOnlyList<int> SelectedSourceAnswerIds, bool FromSnapshot, string? AnswerText = null,
+    decimal ScoreFraction = 0m, int? TimeMs = null);   // T21: tỉ lệ điểm theo cách chấm của snapshot; thời gian làm câu
 
 /// <summary>
-/// To-be T11 (Q13, QT11-2): đúng/sai từng câu theo đúng quy tắc của <see cref="AttemptScoring"/> (tất cả-hoặc-không,
+/// To-be T11 (Q13, QT11-2): đúng/sai từng câu theo đúng quy tắc của <see cref="AttemptScoring"/> (T21: IsCorrect = đúng hoàn toàn,
+/// ScoreFraction theo cách chấm của snapshot;
 /// bỏ trống = sai) để phân tích luôn khớp điểm. Đáp án đã chọn lưu theo Id đáp án gốc (T12 thống kê đáp án nhiễu).
 /// Snapshot v1/v2 không có chương/tag: dùng <paramref name="currentClassification"/> (ngân hàng lúc bù) nếu có.
 /// </summary>
@@ -19,6 +21,7 @@ public static class QuestionOutcomeRules
     {
         var answers = AttemptSnapshotFactory.ValidateDraft(snapshot, savedAnswers).ToDictionary(x => x.QuestionId);
         var fromSnapshot = snapshot.Version >= 3;
+        var partial = ScoringPolicies.IsPartial(snapshot);   // T21
         return snapshot.Questions.Select(question =>
         {
             var answer = answers[question.Id];
@@ -26,6 +29,7 @@ public static class QuestionOutcomeRules
             // T16: cùng hàm với điểm; câu điền ngắn lưu bài làm đã chuẩn hóa (báo cáo "câu trả lời sai phổ biến")
             var isAnswered = AnswerGrading.IsAnswered(question, answer);
             var isCorrect = AnswerGrading.IsCorrect(question, answer);
+            var fraction = AnswerGrading.ScoreFraction(question, answer, partial);   // T21: cùng quy tắc với điểm
             var answerText = AnswerGrading.IsShortAnswer(question) && isAnswered ? ShortAnswerMatcher.StatsKey(question.ShortAnswer, answer.Text) : null;
             var bySnapshotId = question.Options.ToDictionary(x => x.Id, x => x.SourceAnswerId);
             var selectedSource = selected.Where(bySnapshotId.ContainsKey).Select(x => bySnapshotId[x]).Distinct().OrderBy(x => x).ToArray();
@@ -35,7 +39,8 @@ public static class QuestionOutcomeRules
             { chapterId = current.ChapterId; tagIds = current.TagIds; }
             else { chapterId = null; tagIds = []; }
             return new QuestionOutcomeResult(question.Id, question.SourceQuestionId, chapterId,
-                tagIds.Distinct().OrderBy(x => x).ToArray(), isCorrect, isAnswered, selectedSource, fromSnapshot, answerText);
+                tagIds.Distinct().OrderBy(x => x).ToArray(), isCorrect, isAnswered, selectedSource, fromSnapshot, answerText,
+                fraction, answer.TimeMs);
         }).ToList();
     }
 }
