@@ -1487,10 +1487,15 @@ namespace Project.Infrastructure.Migrations
                     b.HasIndex("ExamScheduleId")
                         .HasDatabaseName("IX_QuestionOutcomes_Schedule");
 
+                    b.HasIndex("SourceKind", "SourceQuestionId")
+                        .HasDatabaseName("IX_QuestionOutcomes_Kind_Question");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("SourceKind", "SourceQuestionId"), new[] { "FinishedAtUtc" });
+
                     b.HasIndex("UserId", "SubjectId", "FinishedAtUtc")
                         .HasDatabaseName("IX_QuestionOutcomes_User_Subject_Finished");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId", "SubjectId", "FinishedAtUtc"), new[] { "SourceKind", "SourceId", "ChapterId", "TagIdsJson", "IsCorrect", "ClassificationSource" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId", "SubjectId", "FinishedAtUtc"), new[] { "SourceKind", "SourceId", "ChapterId", "TagIdsJson", "IsCorrect", "ClassificationSource", "ScoreFraction" });
 
                     b.ToTable("QuestionOutcomes", null, t =>
                         {

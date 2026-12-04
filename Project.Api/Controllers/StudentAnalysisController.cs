@@ -22,9 +22,13 @@ public sealed class StudentAnalysisController : ControllerBase
     public const int MaxRows = 20000;
     private readonly ProjectDACNDbContext _db;
     private readonly AnalysisThresholds _thresholds;
-    public StudentAnalysisController(ProjectDACNDbContext db, AnalysisThresholds thresholds) { _db = db; _thresholds = thresholds; }
+    private readonly MasteryOptions _mastery;
+    public StudentAnalysisController(ProjectDACNDbContext db, AnalysisThresholds thresholds, MasteryOptions mastery)
+    { _db = db; _thresholds = thresholds; _mastery = mastery; }
 
-    private sealed record Row(int SubjectId, int? ChapterId, string TagIdsJson, bool IsCorrect, string SourceKind, string ClassificationSource);
+    // To-be T22: ScoreFraction + FinishedAtUtc cho mức thành thạo (Beta, giảm trọng số dữ liệu cũ)
+    private sealed record Row(int SubjectId, int? ChapterId, string TagIdsJson, bool IsCorrect, string SourceKind, string ClassificationSource,
+        decimal ScoreFraction, DateTime FinishedAtUtc);
 
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] int? subjectId, [FromQuery] int days = 90, CancellationToken ct = default)
@@ -49,7 +53,8 @@ public sealed class StudentAnalysisController : ControllerBase
             .Select(x => new { id = x.SubjectId, name = subjectNames.GetValueOrDefault(x.SubjectId) ?? $"#{x.SubjectId}", questionCount = x.Count })
             .ToList();
         var selected = subjectId ?? subjects.FirstOrDefault()?.id;
-        var thresholds = new { _thresholds.WeakBelow, _thresholds.ImproveBelow, _thresholds.GoodFrom, _thresholds.MinQuestions };
+        var thresholds = new { _thresholds.WeakBelow, _thresholds.ImproveBelow, _thresholds.GoodFrom, _thresholds.MinQuestions,
+            _mastery.HalfLifeDays, _mastery.UncertainWidth };   // To-be T22
         if (selected == null || !subjectIds.Contains(selected.Value))
             return Ok(ApiResponse<object>.Ok(new { days, from = from, serverNow = now, subjects, subjectId = selected, thresholds,
                 totals = (object?)null, chapters = Array.Empty<object>(), tags = Array.Empty<object>() }));
@@ -57,12 +62,12 @@ public sealed class StudentAnalysisController : ControllerBase
         // Review T11: vượt giới hạn thì giữ các câu gần nhất (thứ tự cố định)
         var rows = await eligible.Where(o => o.SubjectId == selected.Value)
             .OrderByDescending(o => o.FinishedAtUtc).ThenBy(o => o.SourceId).ThenBy(o => o.SnapshotQuestionId)
-            .Select(o => new Row(o.SubjectId, o.ChapterId, o.TagIdsJson, o.IsCorrect, o.SourceKind, o.ClassificationSource))
+            .Select(o => new Row(o.SubjectId, o.ChapterId, o.TagIdsJson, o.IsCorrect, o.SourceKind, o.ClassificationSource, o.ScoreFraction, o.FinishedAtUtc))
             .Take(MaxRows + 1).ToListAsync(ct);
         var truncated = rows.Count > MaxRows;
         if (truncated) rows = rows.Take(MaxRows).ToList();
 
-        var tagRows = rows.SelectMany(r => (JsonSerializer.Deserialize<int[]>(r.TagIdsJson) ?? []).Distinct().Select(t => (TagId: t, r.IsCorrect))).ToList();
+        var tagRows = rows.SelectMany(r => (JsonSerializer.Deserialize<int[]>(r.TagIdsJson) ?? []).Distinct().Select(t => (TagId: t, Row: r))).ToList();
         var chapterIds = rows.Where(r => r.ChapterId != null).Select(r => r.ChapterId!.Value).Distinct().ToList();
         var tagIds = tagRows.Select(x => x.TagId).Distinct().ToList();
         var chapterInfo = await _db.Chapters.AsNoTracking().Where(x => chapterIds.Contains(x.Id))
@@ -70,35 +75,41 @@ public sealed class StudentAnalysisController : ControllerBase
         var tagInfo = await _db.Tags.AsNoTracking().Where(x => tagIds.Contains(x.Id))
             .Select(x => new { x.Id, x.Name, x.Status }).ToDictionaryAsync(x => x.Id, ct);
 
-        object Group(int total, int correct) => new
+        // level = xếp loại theo tỉ lệ đúng thô (T11, giữ tương thích); mastery = ước lượng T22 { mean, low, high, effectiveN, level, uncertain }
+        object Group(IReadOnlyCollection<Row> items)
         {
-            total, correct, rate = AnalysisRules.Rate(correct, total), level = AnalysisRules.Classify(correct, total, _thresholds)
-        };
+            int total = items.Count, correct = items.Count(x => x.IsCorrect);
+            return new
+            {
+                total, correct, rate = AnalysisRules.Rate(correct, total), level = AnalysisRules.Classify(correct, total, _thresholds),
+                mastery = Mastery.Estimate(items.Select(x => new MasteryEvidence(x.ScoreFraction, x.FinishedAtUtc)), now, _mastery, _thresholds)
+            };
+        }
         var chapters = rows.Where(r => r.ChapterId != null).GroupBy(r => r.ChapterId!.Value)
-            .Select(g => new { Id = g.Key, Total = g.Count(), Correct = g.Count(x => x.IsCorrect), Info = chapterInfo.GetValueOrDefault(g.Key) })
+            .Select(g => new { Id = g.Key, Items = g.ToList(), Info = chapterInfo.GetValueOrDefault(g.Key) })
             .OrderBy(x => x.Info?.SortOrder ?? int.MaxValue).ThenBy(x => x.Info?.Name).ThenBy(x => x.Id)
             .Select(x => new
             {
                 chapterId = x.Id, name = x.Info?.Name ?? $"#{x.Id}", hidden = x.Info == null || x.Info.Status != 1,
-                stats = Group(x.Total, x.Correct)
+                stats = Group(x.Items)
             }).ToList();
         var tags = tagRows.GroupBy(x => x.TagId)
-            .Select(g => new { Id = g.Key, Total = g.Count(), Correct = g.Count(x => x.IsCorrect), Info = tagInfo.GetValueOrDefault(g.Key) })
+            .Select(g => new { Id = g.Key, Items = g.Select(x => x.Row).ToList(), Info = tagInfo.GetValueOrDefault(g.Key) })
             .OrderBy(x => x.Info?.Name).ThenBy(x => x.Id)
             .Select(x => new { tagId = x.Id, name = x.Info?.Name ?? $"#{x.Id}", hidden = x.Info == null || x.Info.Status != 1,
-                stats = Group(x.Total, x.Correct) }).ToList();
+                stats = Group(x.Items) }).ToList();
         var unchaptered = rows.Where(r => r.ChapterId == null).ToList();
         return Ok(ApiResponse<object>.Ok(new
         {
             days, from = from, serverNow = now, subjects, subjectId = selected, thresholds, truncated,
-            totals = Group(rows.Count, rows.Count(r => r.IsCorrect)),
+            totals = Group(rows),
             bySource = new
             {
                 exam = rows.Count(r => r.SourceKind == "exam"), practice = rows.Count(r => r.SourceKind == "practice"),
                 mock = rows.Count(r => r.SourceKind == "mock")
             },
             currentClassificationCount = rows.Count(r => r.ClassificationSource == "current"),
-            unchaptered = Group(unchaptered.Count, unchaptered.Count(r => r.IsCorrect)),
+            unchaptered = Group(unchaptered),
             chapters, tags
         }));
     }

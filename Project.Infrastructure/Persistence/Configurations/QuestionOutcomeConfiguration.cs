@@ -26,7 +26,10 @@ public class QuestionOutcomeConfiguration : IEntityTypeConfiguration<QuestionOut
         entity.Property(x => x.ScoreFraction).HasPrecision(5, 4);   // To-be T21: 0–1
         // Phân tích học viên: lọc UserId + SubjectId + cửa sổ ngày; INCLUDE các cột đọc để không key lookup (review T11)
         entity.HasIndex(x => new { x.UserId, x.SubjectId, x.FinishedAtUtc }).HasDatabaseName("IX_QuestionOutcomes_User_Subject_Finished")
-            .IncludeProperties(x => new { x.SourceKind, x.SourceId, x.ChapterId, x.TagIdsJson, x.IsCorrect, x.ClassificationSource });
+            .IncludeProperties(x => new { x.SourceKind, x.SourceId, x.ChapterId, x.TagIdsJson, x.IsCorrect, x.ClassificationSource, x.ScoreFraction });   // T22: + ScoreFraction (thành thạo)
+        // To-be T22 (Q22-2): thống kê một câu trên mọi lượt thi (panel ngân hàng câu)
+        entity.HasIndex(x => new { x.SourceKind, x.SourceQuestionId }).HasDatabaseName("IX_QuestionOutcomes_Kind_Question")
+            .IncludeProperties(x => new { x.FinishedAtUtc });
         entity.HasIndex(x => x.ExamScheduleId).HasDatabaseName("IX_QuestionOutcomes_Schedule");
         entity.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
     }

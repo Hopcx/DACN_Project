@@ -16,6 +16,7 @@ internal static class EndpointDocSmoke
         typeof(ChapterController), typeof(TagController), typeof(MediaController), typeof(QuestionMediaController), typeof(AdminMediaController),
         typeof(QuestionGroupController), typeof(ExamController), typeof(StudentAttemptController), typeof(ReviewFlagController),
         typeof(PracticeController), typeof(StudentClassController), typeof(StudentAnalysisController), typeof(TeacherClassController),
+        typeof(QuestionStatisticsController),   // T22
     ];
 
     public static void Run()
