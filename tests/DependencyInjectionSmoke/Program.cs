@@ -33,6 +33,7 @@ QuestionGroupsSmoke.Run();
 EndpointDocSmoke.Run();
 await ReverseProxySmoke.Run();
 PartialScoringSmoke.Run();
+ItemAnalysisSmoke.Run();   // T22
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();
@@ -65,6 +66,10 @@ services.AddScoped<ClassReportQuery>();
 services.AddSingleton(new MediaSettings { RootPath = Path.Combine(Path.GetTempPath(), "dacn-di-smoke-media"), SigningKey = new byte[32], Limits = new Project.Application.Services.MediaLimits().Validate() });
 services.AddSingleton<IMediaStorage, LocalMediaStorage>();
 services.AddSingleton(new Project.Application.Services.AnalysisThresholds().Validate());
+services.AddSingleton(new Project.Application.Services.ItemAnalysisOptions().Validate());   // T22
+services.AddSingleton(new Project.Application.Services.MasteryOptions().Validate());
+services.AddMemoryCache();
+services.AddScoped<ItemAnalysisQuery>();
 services.AddHttpContextAccessor();
 
 using var provider = services.BuildServiceProvider(validateScopes: true);

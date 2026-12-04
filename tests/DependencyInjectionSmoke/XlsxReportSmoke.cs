@@ -53,7 +53,22 @@ internal static class XlsxReportSmoke
              new ReportChapterView(null, null, false, 2, 1, 50m, 1, 0, [])],
             [new ReportHardView(11, "Câu khó", true, "Chương 1", "Khó", 10, 2, 20m, "Nhiễu", 6)]) { Ranking = data };
         var sheets = ClassReportExport.Build(view, new ClassReportExportInfo("Lớp A", "LA-01", "Toán", "GV (gv)", end));
-        Check(sheets.Select(s => s.Name).SequenceEqual(new[] { "Xếp hạng lớp", "Theo chương", "Câu hay sai", "Thông tin" }), "Four sheets.");
+        // T22: thêm "Theo tag" và "Chất lượng câu hỏi" ở cuối (giữ thứ tự 4 sheet cũ); không có dữ liệu → sheet chỉ có tiêu đề
+        Check(sheets.Select(s => s.Name).SequenceEqual(new[] { "Xếp hạng lớp", "Theo chương", "Câu hay sai", "Thông tin", "Theo tag", "Chất lượng câu hỏi" }),
+            "Six sheets.");
+        Check(sheets[4].Rows.Count == 0 && sheets[5].Rows.Count == 0, "T22 sheets empty without data.");
+        var t22 = ClassReportExport.Build(view with
+            {
+                Tags = [new ReportTagView(7, "Hàm số", true, 16, 2, new MasteryEstimate(50m, 30.1m, 69.9m, 16m, AnalysisRules.NeedsImprovement, true), 1,
+                    [new ReportWeakStudent(users[4], "Học viên 4", "u4")])]
+            }, new ClassReportExportInfo("Lớp A", "LA-01", "Toán", "GV (gv)", end),
+            new ItemAnalysisView(1, null, null, end, 40, 2, new ItemAnalysisOptions(), false, [],
+                [new ItemAnalysisItemView(5, "Câu 5", false, "Chương 1", "Dễ", 40, 0.5m, 0.35m, 0.65m, -0.2m, -0.3m, 10m, 40m, 11,
+                    [new ItemDistractorView(52, "B", 20, 50m, 90.9m, 9.1m, false)], [], [ItemAnalysis.SuspectKey, ItemAnalysis.WeakDiscrimination], false)]));
+        Check(t22[4].Rows[0][0].Text == "Hàm số (đã ẩn)" && t22[4].Rows[0][3].Number == 50m && t22[4].Rows[0][7].Text == "Cần cải thiện" &&
+            t22[4].Rows[0][8].Text == "Có" && t22[4].Rows[0][10].Text == "Học viên 4 (u4)", "Tag sheet.");
+        Check(t22[5].Rows[0][5].Number == 0.5m && t22[5].Rows[0][8].Number == -0.2m && t22[5].Rows[0][12].Text == "Có thể sai đáp án; Phân biệt kém" &&
+            t22[5].Rows[0][13].Text == "B: 50% / 90.9% / 9.1%", "Quality sheet: " + t22[5].Rows[0][13].Text);
         var r = sheets[0];
         Check(r.Headers.Count == 7 + 27 + 3 && r.Headers[^3] == "Điểm tổng (thang 10)" && r.Headers[7].StartsWith("L1 (kết thúc 20/11/2026)"),
             "Ranking headers: fixed + one per counted schedule (not the not-counted one).");

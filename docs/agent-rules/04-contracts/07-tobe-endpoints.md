@@ -174,7 +174,7 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 - `POST /web/student/classes/join` — Student.
 - `DELETE /web/student/classes/{classId:int}` — Student.
 - `GET /web/student/classes/{classId:int}/ranking` — Student. Chỉ thấy điểm và hạng của mình; hạng chỉ hiện khi lớp có ≥ 5 học viên có điểm.
-- `GET /web/student/analysis` — Student. Phân tích theo chương/tag từ outcome của chính học viên; tham số `days` 1–365.
+- `GET /web/student/analysis` — Student. Phân tích theo chương/tag từ outcome của chính học viên; tham số `days` 1–365. T22: mỗi nhóm `stats` thêm `mastery` = { mean, low, high, effectiveN, level, uncertain } (% 0–100, Beta với prior Beta(1,1), giảm trọng số half-life `Mastery:HalfLifeDays` = 30 ngày, đúng một phần tính một phần); `level` cũ giữ nguyên (tỉ lệ thô).
 - `GET /web/teacher/classes` — Teacher.
 - `GET /web/teacher/classes/{classId:int}/members` — Teacher.
 - `GET /web/teacher/classes/{classId:int}/students/lookup` — Teacher.
@@ -189,4 +189,10 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 - `GET /web/teacher/classes/{classId:int}/analysis` — Teacher. Báo cáo lớp:
   - Theo chương: học viên "Yếu".
   - Câu hay sai: tỉ lệ đúng < 40% với ≥ 10 lượt, kèm đáp án nhiễu hoặc câu trả lời sai phổ biến (loại 4). T21: thêm `averageScore` (%, tính cả đúng một phần) và `medianTimeMs`.
-- `GET /web/teacher/classes/{classId:int}/report.xlsx` — Teacher. File 4 sheet (T21: sheet câu hay sai thêm cột điểm trung bình câu và thời gian trung vị), ≤ 10 MB (`EXPORT_TOO_LARGE`); có audit `class.report.export`.
+  - T22: `tags` = thành thạo của lớp theo tag (`mastery` như trên, `weakCount`, `weakStudents`) và `mastery` = cấu hình đã dùng. Tuổi dữ liệu ở báo cáo lớp tính so với lần làm bài mới nhất của lớp (không so với hôm nay). Mức `insufficient` xét theo số câu thật (< MinQuestions); `effectiveN` nhỏ chỉ gắn `uncertain`.
+- `GET /web/teacher/classes/{classId:int}/item-analysis` — Teacher. T22: chất lượng câu hỏi của lớp (chỉ bài thi, lượt được tính như báo cáo lớp).
+  - Tham số `scheduleId` (tùy chọn) phải thuộc `schedules` (lịch được tính), nếu không → 404 `SCHEDULE_NOT_COUNTED`; lớp quá lớn → 422 `CLASS_TOO_LARGE`.
+  - Mỗi câu: `p` + `pLow`/`pHigh` (Wilson 95%), `discrimination` (point-biserial hiệu chỉnh), `indexD`, `keyUpperRate`/`keyLowerRate` (nhóm 27%), `distractors` (chỉ phương án SAI của câu loại 1–3, % chung / nhóm trên / nhóm dưới), `wrongTexts` (câu điền ngắn), `flags` (`tooHard`, `tooEasy`, `weakDiscrimination`, `suspectKey`, `ineffectiveDistractor`, `lowData`).
+  - Ngưỡng `ItemAnalysis:*` (mặc định cờ độ khó ≥ 10 lượt, cờ phân biệt ≥ 30 lượt); cache 300 giây. Không trả đáp án đúng.
+- `GET /web/questions/{id:int}/statistics` — QuestionManagement. T22: số liệu như trên của một câu trên mọi lượt thi đã chốt, chưa hủy (tối đa 2000 lượt gần nhất); `item` = null khi chưa có lượt nào; câu không tồn tại → 404.
+- `GET /web/teacher/classes/{classId:int}/report.xlsx` — Teacher. File 6 sheet (T21: sheet câu hay sai thêm cột điểm trung bình câu và thời gian trung vị; T22: thêm "Theo tag" và "Chất lượng câu hỏi" ở cuối), ≤ 10 MB (`EXPORT_TOO_LARGE`); có audit `class.report.export`.

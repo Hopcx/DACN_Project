@@ -16,6 +16,8 @@ public static class ClassReportExport
     public const string ChapterSheet = "Theo chương";
     public const string HardSheet = "Câu hay sai";
     public const string InfoSheet = "Thông tin";
+    public const string TagSheet = "Theo tag";            // To-be T22
+    public const string QualitySheet = "Chất lượng câu hỏi"; // To-be T22
 
     public static string Vietnam(DateTime utc, string format = "dd/MM/yyyy HH:mm") =>
         DateTime.SpecifyKind(utc, DateTimeKind.Utc).Add(VietnamOffset).ToString(format, CultureInfo.InvariantCulture);
@@ -26,7 +28,7 @@ public static class ClassReportExport
         return $"bao-cao-lop-{(safe.Length == 0 ? "lop" : safe)}-{Vietnam(exportedAtUtc, "yyyyMMdd-HHmm")}.xlsx";
     }
 
-    public static IReadOnlyList<XlsxSheet> Build(ClassReportView report, ClassReportExportInfo info)
+    public static IReadOnlyList<XlsxSheet> Build(ClassReportView report, ClassReportExportInfo info, ItemAnalysisView? items = null)
     {
         var data = report.Ranking;
         var counted = data.Schedules.Where(s => s.Counted).ToList();
@@ -109,8 +111,46 @@ public static class ClassReportExport
                 hardRows, [9, 60, 24, 12, 9, 9, 14, 36, 14, 14, 14]),
             new XlsxSheet(InfoSheet, ["Mục", "Giá trị"],
                 infoRows.Select(x => (IReadOnlyList<XlsxCell>)new[] { XlsxCell.Str(x.Item1), XlsxCell.Str(x.Item2) }).ToList(), [34, 110]),
+            // To-be T22 (Q22-4/5): hai sheet mới đặt cuối để giữ thứ tự 4 sheet cũ
+            new XlsxSheet(TagSheet, ["Tag", "Số câu đã làm", "Học viên có dữ liệu", "Thành thạo (%)", "Khoảng tin cậy 95% — thấp (%)",
+                    "Khoảng tin cậy 95% — cao (%)", "Số câu hiệu dụng", "Mức", "Chưa chắc chắn", "Số học viên \"Yếu\"", "Học viên \"Yếu\""],
+                (report.Tags ?? []).Select(x => (IReadOnlyList<XlsxCell>)new[]
+                {
+                    XlsxCell.Str(x.Hidden ? $"{x.Name} (đã ẩn)" : x.Name), XlsxCell.Num(x.Answers), XlsxCell.Num(x.StudentCount),
+                    XlsxCell.Num(x.Mastery.Mean), XlsxCell.Num(x.Mastery.Low), XlsxCell.Num(x.Mastery.High), XlsxCell.Num(x.Mastery.EffectiveN),
+                    XlsxCell.Str(LevelLabel(x.Mastery.Level)), XlsxCell.Str(x.Mastery.Uncertain ? "Có" : "Không"), XlsxCell.Num(x.WeakCount),
+                    XlsxCell.Str(string.Join("; ", x.WeakStudents.Select(s => $"{s.FullName} ({s.UserName})")))
+                }).ToList(), [28, 14, 18, 14, 16, 16, 14, 16, 14, 16, 60]),
+            new XlsxSheet(QualitySheet, ["Mã câu", "Nội dung (≤ 200 ký tự)", "Chương", "Mức độ", "Số lượt", "Độ khó p", "p — thấp (95%)", "p — cao (95%)",
+                    "Độ phân biệt r", "Chỉ số D", "Nhóm trên đúng (%)", "Nhóm dưới đúng (%)", "Cảnh báo", "Phương án nhiễu (chung % / nhóm trên % / nhóm dưới %)"],
+                (items?.Items ?? []).Select(x => (IReadOnlyList<XlsxCell>)new[]
+                {
+                    XlsxCell.Num(x.QuestionId), XlsxCell.Str(x.Hidden ? $"{x.Content} (đã ẩn)" : x.Content), XlsxCell.Str(x.ChapterName ?? "—"),
+                    XlsxCell.Str(x.Level ?? "—"), XlsxCell.Num(x.Answers), XlsxCell.Num(x.P), XlsxCell.Num(x.PLow), XlsxCell.Num(x.PHigh),
+                    XlsxCell.Num(x.Discrimination), XlsxCell.Num(x.IndexD), XlsxCell.Num(x.KeyUpperRate), XlsxCell.Num(x.KeyLowerRate),
+                    XlsxCell.Str(string.Join("; ", x.Flags.Select(FlagLabel))),
+                    XlsxCell.Str(x.Distractors.Count > 0
+                        ? string.Join("; ", x.Distractors.Select(d => $"{d.Content}: {Pct(d.Rate)} / {Pct(d.UpperRate)} / {Pct(d.LowerRate)}"))
+                        : string.Join("; ", x.WrongTexts.Select(w => $"“{w.Text}”: {Pct(w.Rate)}")))
+                }).ToList(), [9, 60, 24, 12, 9, 10, 12, 12, 12, 10, 14, 14, 40, 80]),
         ];
     }
+
+    // To-be T22: nhãn tiếng Việt cho mức thành thạo và cờ chất lượng câu
+    public static string LevelLabel(string level) => level switch
+    {
+        AnalysisRules.Weak => "Yếu", AnalysisRules.NeedsImprovement => "Cần cải thiện", AnalysisRules.Fair => "Khá",
+        AnalysisRules.Good => "Tốt", _ => "Chưa đủ dữ liệu"
+    };
+
+    public static string FlagLabel(string flag) => flag switch
+    {
+        ItemAnalysis.TooHard => "Quá khó", ItemAnalysis.TooEasy => "Quá dễ", ItemAnalysis.WeakDiscrimination => "Phân biệt kém",
+        ItemAnalysis.SuspectKey => "Có thể sai đáp án", ItemAnalysis.IneffectiveDistractor => "Có phương án không hiệu quả",
+        ItemAnalysis.LowData => "Ít dữ liệu", _ => flag
+    };
+
+    private static string Pct(decimal? value) => value == null ? "—" : value.Value.ToString("0.#", CultureInfo.InvariantCulture) + "%";
 
     // Review T13: tiêu đề rỗng/khoảng trắng → tên đề
     private static string Label(RankingSchedule s) => string.IsNullOrWhiteSpace(s.Title) ? s.ExamName : s.Title.Trim();

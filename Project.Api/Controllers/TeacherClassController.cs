@@ -20,10 +20,11 @@ public class TeacherClassController : ControllerBase
     private readonly ClassRankingQuery _ranking;
     private readonly ClassReportQuery _report;
     private readonly AuditWriter _audit;
+    private readonly ItemAnalysisQuery _items;
 
     public TeacherClassController(ProjectDACNDbContext db, ClassMembershipStore membership, ClassRankingQuery ranking,
-        ClassReportQuery report, AuditWriter audit)
-    { _db = db; _membership = membership; _ranking = ranking; _report = report; _audit = audit; }
+        ClassReportQuery report, AuditWriter audit, ItemAnalysisQuery items)
+    { _db = db; _membership = membership; _ranking = ranking; _report = report; _audit = audit; _items = items; }
 
     private bool TryTeacher(out Guid teacherId) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out teacherId);
@@ -201,6 +202,22 @@ public class TeacherClassController : ControllerBase
         return data == null ? UnprocessableEntity(ApiResponse<string>.Fail("CLASS_TOO_LARGE")) : Ok(ApiResponse<object>.Ok(data));
     }
 
+    // To-be T22 (Q22-2/3/4): chất lượng câu hỏi của lớp — p + Wilson, point-biserial, D, phương án nhiễu theo nhóm trên/dưới, cờ.
+    // Chỉ bài thi, lượt được tính như báo cáo lớp; scheduleId (tùy chọn) phải là lịch được tính của lớp. Không trả đáp án đúng.
+    [HttpGet("{classId:int}/item-analysis")]
+    public async Task<IActionResult> ItemQuality(int classId, [FromQuery] int? scheduleId, CancellationToken ct)
+    {
+        if (!TryTeacher(out var teacherId)) return Unauthorized();
+        if (!await OwnsAsync(classId, teacherId)) return NotFound(ApiResponse<string>.Fail("Lớp không tồn tại"));
+        var load = await _items.LoadClassAsync(classId, scheduleId, ct);
+        return load.Error switch
+        {
+            null => Ok(ApiResponse<object>.Ok(load.View!)),
+            "SCHEDULE_NOT_COUNTED" => NotFound(ApiResponse<string>.Fail(load.Error)),
+            _ => UnprocessableEntity(ApiResponse<string>.Fail(load.Error)),
+        };
+    }
+
     // To-be T13 (Q14): xuất báo cáo lớp ra Excel (4 sheet). Quyền như ranking/analysis. Audit trước khi trả file —
     // ghi audit lỗi thì 500 và không có file. File chứa dữ liệu cá nhân học viên, không chứa đáp án đúng.
     // Review T13: chặn sau khi dựng file (phòng hờ); giới hạn bộ nhớ thật là ClassRankingQuery.MaxMembers/MaxSchedules (500 × 200),
@@ -219,7 +236,10 @@ public class TeacherClassController : ControllerBase
         var exporter = await _db.Users.AsNoTracking().Where(x => x.Id == teacherId)
             .Select(x => x.FullName + " (" + x.UserName + ")").FirstOrDefaultAsync(ct) ?? teacherId.ToString();
         var now = DateTime.UtcNow;
-        var bytes = XlsxWriter.Write(ClassReportExport.Build(report, new ClassReportExportInfo(cls.Name, cls.ClassCode, cls.Subject, exporter, now)));
+        // To-be T22: thêm sheet "Chất lượng câu hỏi" (mọi lịch được tính) và "Theo tag"
+        // Review T22 (3/8): dùng lại dữ liệu xếp hạng của báo cáo và bỏ qua cache — mọi sheet cùng một thời điểm
+        var items = (await _items.LoadClassAsync(classId, null, ct, report.Ranking, useCache: false)).View;
+        var bytes = XlsxWriter.Write(ClassReportExport.Build(report, new ClassReportExportInfo(cls.Name, cls.ClassCode, cls.Subject, exporter, now), items));
         if (bytes.Length > MaxReportBytes) return Conflict(ApiResponse<string>.Fail("EXPORT_TOO_LARGE"));
         var students = report.Ranking.Members.Count;
         _audit.Add(User, "class.report.export", "Class", classId.ToString(),

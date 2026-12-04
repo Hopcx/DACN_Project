@@ -78,6 +78,13 @@ namespace Project.Api
                 builder.Services.AddSingleton((builder.Configuration.GetSection("Analysis").Get<Project.Application.Services.AnalysisThresholds>()
                     ?? new Project.Application.Services.AnalysisThresholds()).Validate());
                 builder.Services.AddHostedService<QuestionOutcomeBackfillService>();
+                // To-be T22: phân tích chất lượng câu hỏi (Q22-3) và thành thạo có khoảng tin cậy (Q22-5) — cấu hình kiểm khi khởi động
+                builder.Services.AddSingleton((builder.Configuration.GetSection("ItemAnalysis").Get<Project.Application.Services.ItemAnalysisOptions>()
+                    ?? new Project.Application.Services.ItemAnalysisOptions()).Validate());
+                builder.Services.AddSingleton((builder.Configuration.GetSection("Mastery").Get<Project.Application.Services.MasteryOptions>()
+                    ?? new Project.Application.Services.MasteryOptions()).Validate());
+                builder.Services.AddMemoryCache();
+                builder.Services.AddScoped<ItemAnalysisQuery>();
                 builder.Services.AddScoped<ChapterStore>();
                 builder.Services.AddScoped<TagStore>();
                 builder.Services.AddScoped<Project.Application.Interfaces.Services.IExamVariantService, Project.Api.Services.ExamVariantStore>();

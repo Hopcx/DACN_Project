@@ -16,9 +16,10 @@ public sealed class ClassReportQuery
     private readonly ProjectDACNDbContext _db;
     private readonly ClassRankingQuery _ranking;
     private readonly AnalysisThresholds _thresholds;
+    private readonly MasteryOptions _mastery;
 
-    public ClassReportQuery(ProjectDACNDbContext db, ClassRankingQuery ranking, AnalysisThresholds thresholds)
-    { _db = db; _ranking = ranking; _thresholds = thresholds; }
+    public ClassReportQuery(ProjectDACNDbContext db, ClassRankingQuery ranking, AnalysisThresholds thresholds, MasteryOptions mastery)
+    { _db = db; _ranking = ranking; _thresholds = thresholds; _mastery = mastery; }
 
     public static string Shorten(string? text, int max = ContentMaxLength)
     {
@@ -39,10 +40,11 @@ public sealed class ClassReportQuery
         var rows = chosen.Count == 0 ? []
             : await _db.QuestionOutcomes.AsNoTracking().Where(o => o.SourceKind == "exam" && chosen.Contains(o.SourceId))
                 .Select(o => new { o.SourceId, o.UserId, o.SourceQuestionId, o.ChapterId, o.IsCorrect, o.SelectedAnswerIdsJson, o.AnswerText, o.ClassificationSource,
-                    o.ScoreFraction, o.TimeOnQuestionMs })   // To-be T21
+                    o.ScoreFraction, o.TimeOnQuestionMs, o.TagIdsJson, o.FinishedAtUtc })   // To-be T21, T22
                 .ToListAsync(ct);
         var outcomes = rows.Select(o => new ReportOutcome(o.UserId, o.SourceQuestionId, o.ChapterId, o.IsCorrect,
-            JsonSerializer.Deserialize<int[]>(o.SelectedAnswerIdsJson) ?? [], o.AnswerText, o.ScoreFraction, o.TimeOnQuestionMs)).ToList();
+            JsonSerializer.Deserialize<int[]>(o.SelectedAnswerIdsJson) ?? [], o.AnswerText, o.ScoreFraction, o.TimeOnQuestionMs,
+            JsonSerializer.Deserialize<int[]>(o.TagIdsJson) ?? [], o.FinishedAtUtc)).ToList();
         // Review T12: đáp án đúng theo SNAPSHOT lúc thi (không theo ngân hàng hiện tại), đọc bằng OPENJSON trong SQL để không
         // kéo SnapshotJson về API. Chỉ dùng nội bộ để loại đáp án đúng khỏi "đáp án nhiễu"; không trả ra ngoài.
         var correctIds = chosen.Count == 0 ? new HashSet<int>()
@@ -56,6 +58,11 @@ public sealed class ClassReportQuery
                   AND o.isCorrect = 1 AND o.sourceAnswerId IS NOT NULL
                 """).ToListAsync(ct)).ToHashSet();
         var report = ClassReport.Build(outcomes, _thresholds, correctIds);
+        // To-be T22 (Q22-5): thành thạo theo tag của lớp, tính tại thời điểm xem
+        var tagReport = ClassReport.BuildTags(outcomes, _thresholds, _mastery, data.ServerNow);
+        var reportTagIds = tagReport.Select(x => x.TagId).ToList();
+        var tagInfo = await _db.Tags.AsNoTracking().Where(x => reportTagIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.Name, x.Status }).ToDictionaryAsync(x => x.Id, ct);
 
         var chapterIds = report.Chapters.Where(c => c.ChapterId != null).Select(c => c.ChapterId!.Value).ToList();
         var hardIds = report.HardQuestions.Select(h => h.SourceQuestionId).ToList();
@@ -100,7 +107,17 @@ public sealed class ClassReportQuery
                     h.WrongText != null ? Shorten($"Trả lời: “{h.WrongText}”")
                         : h.DistractorAnswerId == null ? null : Shorten(distractors.GetValueOrDefault(h.DistractorAnswerId.Value) ?? "(đáp án đã xóa)"),
                     h.DistractorCount, h.AverageScore, h.MedianTimeMs);   // To-be T21
-            }).ToList())
+            }).ToList(),
+            tagReport.Select(x =>
+            {
+                var info = tagInfo.GetValueOrDefault(x.TagId);
+                return new ReportTagView(x.TagId, info?.Name ?? $"#{x.TagId}", info == null || info.Status != 1, x.Answers, x.StudentCount,
+                    x.Mastery, x.WeakStudents.Count,
+                    x.WeakStudents.Select(id => names.TryGetValue(id, out var m)
+                            ? new ReportWeakStudent(id, m.FullName, m.UserName) : new ReportWeakStudent(id, "?", "?"))
+                        .OrderBy(s => s.FullName).ToList());
+            }).OrderBy(x => x.Name).ThenBy(x => x.TagId).ToList(),
+            new ReportMasteryView(_mastery.HalfLifeDays, _mastery.UncertainWidth))
         { Ranking = data };
     }
 }
@@ -115,12 +132,20 @@ public sealed record ReportHardView(int QuestionId, string Content, bool Hidden,
     int Correct, decimal? Rate, string? Distractor, int DistractorCount,
     decimal? AverageScore = null, int? MedianTimeMs = null);   // To-be T21: điểm trung bình (%) và thời gian trung vị (ms)
 
+// To-be T22: Mastery = { mean, low, high, effectiveN, level, uncertain } (% 0–100)
+public sealed record ReportTagView(int TagId, string Name, bool Hidden, int Answers, int StudentCount, MasteryEstimate Mastery,
+    int WeakCount, IReadOnlyList<ReportWeakStudent> WeakStudents);
+
+public sealed record ReportMasteryView(double HalfLifeDays, decimal UncertainWidth);
+
 public sealed record ReportThresholdsView(decimal WeakBelow, int MinQuestions, decimal HardBelow, int HardMinAnswers, int MaxHardQuestions);
 
 public sealed record ClassReportView(string Scope, string AttemptsCounted, string Classification, string CorrectAnswersFrom,
     bool AnswersIncludeBlank, DateTime ServerNow, ReportThresholdsView Thresholds, int ScheduleCount, int NotCountedCount,
     int AttemptCount, int AttemptsWithoutOutcomes, int StudentCount, int CurrentClassificationCount, int QuestionCount,
-    int MaxAnswersPerQuestion, IReadOnlyList<ReportChapterView> Chapters, IReadOnlyList<ReportHardView> HardQuestions)
+    int MaxAnswersPerQuestion, IReadOnlyList<ReportChapterView> Chapters, IReadOnlyList<ReportHardView> HardQuestions,
+    // To-be T22 (Q22-5): thành thạo theo tag (Beta, khoảng tin cậy 95%) và cấu hình đã dùng
+    IReadOnlyList<ReportTagView>? Tags = null, ReportMasteryView? Mastery = null)
 {
     /// <summary>Dữ liệu xếp hạng dùng để dựng báo cáo (cho Excel); không đưa vào JSON.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
