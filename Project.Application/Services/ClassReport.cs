@@ -4,7 +4,12 @@ namespace Project.Application.Services;
 // To-be T16: AnswerText = bài làm câu điền ngắn đã chuẩn hóa (loại khác null).
 // To-be T21: ScoreFraction = tỉ lệ điểm 0–1 (null → theo IsCorrect); TimeMs = thời gian làm câu (null = không có số liệu).
 public sealed record ReportOutcome(Guid UserId, int SourceQuestionId, int? ChapterId, bool IsCorrect, IReadOnlyList<int> SelectedAnswerIds,
-    string? AnswerText = null, decimal? ScoreFraction = null, int? TimeMs = null);
+    string? AnswerText = null, decimal? ScoreFraction = null, int? TimeMs = null,
+    // To-be T22: tag (snapshot) và thời điểm chốt — cho mức thành thạo theo tag
+    IReadOnlyList<int>? TagIds = null, DateTime? FinishedAtUtc = null);
+
+/// <summary>To-be T22 (Q22-5): mức thành thạo của lớp theo tag (gộp mọi câu của lớp) và học viên có mức "Yếu" ở tag.</summary>
+public sealed record ReportTag(int TagId, int Answers, int StudentCount, MasteryEstimate Mastery, IReadOnlyList<Guid> WeakStudents);
 
 public sealed record ReportChapter(int? ChapterId, int Total, int Correct, decimal? Rate, int StudentCount, IReadOnlyList<Guid> WeakStudents);
 
@@ -64,6 +69,29 @@ public static class ClassReport
             .OrderBy(x => (decimal)x.Correct / x.Answers).ThenByDescending(x => x.Answers).ThenBy(x => x.SourceQuestionId)
             .Take(MaxHardQuestions).ToList();
         return new ClassReportResult(chapters, hard, byQuestion.Count == 0 ? 0 : byQuestion.Max(g => g.Count()), byQuestion.Count);
+    }
+
+    /// <summary>To-be T22: thành thạo theo tag — Beta với giảm trọng số dữ liệu cũ (<see cref="Mastery"/>); sắp theo TagId.</summary>
+    public static IReadOnlyList<ReportTag> BuildTags(IReadOnlyList<ReportOutcome> outcomes, AnalysisThresholds t, MasteryOptions m, DateTime nowUtc)
+    {
+        // Review T22 (1): báo cáo lớp là kết quả các lịch đã kết thúc — tuổi dữ liệu tính so với lần làm bài mới nhất của lớp,
+        // không so với hôm nay (nếu không, học viên "Yếu" sẽ tự biến mất sau vài tuần dù không làm thêm bài nào).
+        var reference = outcomes.Where(o => o.FinishedAtUtc != null).Select(o => o.FinishedAtUtc!.Value).DefaultIfEmpty(nowUtc).Max();
+        if (reference > nowUtc) reference = nowUtc;
+        static MasteryEvidence Evidence(ReportOutcome o, DateTime now) =>
+            new(o.ScoreFraction ?? (o.IsCorrect ? 1m : 0m), o.FinishedAtUtc ?? now);
+        return outcomes.SelectMany(o => (o.TagIds ?? []).Distinct().Select(tag => (Tag: tag, Outcome: o)))
+            .GroupBy(x => x.Tag)
+            .Select(g =>
+            {
+                var items = g.Select(x => x.Outcome).ToList();
+                var weak = items.GroupBy(o => o.UserId)
+                    .Where(u => Mastery.Level(u.Select(o => Evidence(o, reference)), reference, m, t) == AnalysisRules.Weak)
+                    .Select(u => u.Key).OrderBy(x => x).ToList();
+                return new ReportTag(g.Key, items.Count, items.Select(o => o.UserId).Distinct().Count(),
+                    Mastery.Estimate(items.Select(o => Evidence(o, reference)), reference, m, t), weak);
+            })
+            .OrderBy(x => x.TagId).ToList();
     }
 
     // To-be T21: điểm trung bình (%), làm tròn 1 chữ số như tỉ lệ đúng; outcome cũ không có tỉ lệ thì theo IsCorrect
