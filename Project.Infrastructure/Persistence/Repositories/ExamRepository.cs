@@ -88,6 +88,23 @@ namespace Project.Infrastructure.Persistence.Repositories
                 throw new InvalidOperationException("Cần ít nhất một mã đề công khai, đủ số câu và tổng điểm trước khi công khai bài thi.");
             if (existing.Status == 1 && exam.Status != 1 && await _context.Submissions.AnyAsync(x => x.ExamDetail.ExamId == id))
                 throw new InvalidOperationException("Bài thi đã có kết quả; không thể đổi trạng thái.");
+            // T21 (QT21-1): cách chấm chụp vào snapshot lúc bắt đầu → chỉ khóa khi đã có lượt làm bài (điểm các lượt phải cùng cách chấm).
+            // Review T21 N1: lấy cùng applock với lúc bắt đầu thi (POST /exam-schedules/{id}/attempts) trong transaction, để một lượt
+            // đang được tạo không lọt qua bước kiểm tra. N6: bài thi theo luồng cũ (Submissions) cũng chấm cả câu → cũng khóa.
+            Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? policyTx = null;
+            if (existing.ScoringPolicy != exam.ScoringPolicy)
+            {
+                if (_context.Database.CurrentTransaction == null)
+                    policyTx = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+                await new ScheduleWriteGuard(_context).AcquireAsync();
+                if (await _context.ExamAttempts.AnyAsync(x => x.ExamId == id) ||
+                    await _context.Submissions.AnyAsync(x => x.ExamDetail.ExamId == id))
+                {
+                    if (policyTx != null) await policyTx.DisposeAsync();
+                    throw new InvalidOperationException("Bài thi đã có lượt làm bài; không thể đổi cách chấm điểm.");
+                }
+            }
+            existing.ScoringPolicy = exam.ScoringPolicy;
 
             existing.Name = exam.Name;
             existing.Description = exam.Description;
@@ -101,6 +118,7 @@ namespace Project.Infrastructure.Persistence.Repositories
             existing.PassMark = exam.PassMark;
             existing.Duration = exam.Duration;
             await _context.SaveChangesAsync();
+            if (policyTx != null) { await policyTx.CommitAsync(); await policyTx.DisposeAsync(); }
             return existing;
         }
 

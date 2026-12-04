@@ -15,11 +15,15 @@ public sealed record AttemptOptionDto(Guid Id, string Content);
 public sealed record AttemptMediaDto(Guid Id, string Kind, int? Width, int? Height, string Url);
 // To-be T16: Text = bài làm câu điền ngắn (loại 4; SelectedAnswerIds rỗng); loại 1–3 không gửi Text.
 // To-be T17: Items = câu trả lời từng mục của câu ghép cặp (MatchId) / nhiều mệnh đề (Value); loại khác không gửi Items.
+// To-be T21 (QT21-5): TimeMs = thời gian câu đã hiện trên màn hình (cộng dồn, ms) do client báo; server kẹp theo thời gian thực
+// đã trôi (AnswerTiming). Chỉ để phân tích, không ảnh hưởng điểm. Không gửi → giữ giá trị đã lưu trước đó.
 public sealed record AttemptAnswerDto(Guid QuestionId, IReadOnlyList<Guid> SelectedAnswerIds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Text = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<AttemptItemDto>? Items = null);
+    IReadOnlyList<AttemptItemDto>? Items = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? TimeMs = null);
 // OptionId = vế trái (loại 5) hoặc mệnh đề (loại 6); MatchId = vế phải đã chọn (loại 5); Value = Đúng/Sai (loại 6).
 public sealed record AttemptItemDto(Guid OptionId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? MatchId = null,

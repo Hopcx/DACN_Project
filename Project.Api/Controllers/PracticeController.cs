@@ -47,6 +47,8 @@ public class PracticeController : ControllerBase
     private static AttemptSnapshot Snapshot(PracticeSession row) => JsonSerializer.Deserialize<AttemptSnapshot>(row.SnapshotJson, Json)!;
     private static IReadOnlyList<AttemptAnswerDto> Draft(PracticeSession row) =>
         JsonSerializer.Deserialize<List<AttemptAnswerDto>>(row.DraftJson, Json)!;
+    // T21: ân hạn khi kẹp thời gian làm câu
+    private static readonly TimeSpan TimingGrace = TimeSpan.FromSeconds(5);
     private static IReadOnlyList<Guid> Checked(PracticeSession row) => Checked(row.CheckedJson);
     private static IReadOnlyList<Guid> Checked(string checkedJson) =>
         JsonSerializer.Deserialize<List<Guid>>(checkedJson, Json) ?? new List<Guid>();
@@ -146,7 +148,7 @@ public class PracticeController : ControllerBase
         return new
         {
             id = row.Id, subjectId = row.SubjectId, subjectName, kind = row.Kind, revealMode = row.RevealMode,
-            state = row.State, revision = row.Revision, questionCount = row.QuestionCount, correctCount = row.CorrectCount,
+            state = row.State, revision = row.Revision, questionCount = row.QuestionCount, correctCount = row.CorrectCount, score = row.Score,   /* To-be T21 */
             createdAtUtc = Utc(row.CreatedAtUtc), finishedAtUtc = Utc(row.FinishedAtUtc),
             // To-be T9: đồng hồ Thi thử chạy theo máy chủ
             deadlineUtc = Utc(row.DeadlineUtc), serverNow = DateTime.UtcNow, durationMinutes = DurationOf(row),
@@ -290,7 +292,7 @@ public class PracticeController : ControllerBase
             .Select(x => new
             {
                 x.Id, x.SubjectId, SubjectName = _db.Subjects.Where(s => s.Id == x.SubjectId).Select(s => s.Name).FirstOrDefault(),
-                x.Kind, x.RevealMode, x.State, x.QuestionCount, x.CorrectCount, x.CreatedAtUtc, x.FinishedAtUtc, x.DeadlineUtc, x.CheckedJson
+                x.Kind, x.RevealMode, x.State, x.QuestionCount, x.CorrectCount, x.Score, x.CreatedAtUtc, x.FinishedAtUtc, x.DeadlineUtc, x.CheckedJson
             }).ToListAsync();
         var now = DateTime.UtcNow;
         var items = rows.Select(x =>
@@ -303,7 +305,7 @@ public class PracticeController : ControllerBase
             {
                 id = x.Id, subjectId = x.SubjectId, subjectName = x.SubjectName, kind = x.Kind, revealMode = x.RevealMode,
                 state = expired ? "expired" : x.State,
-                questionCount = x.QuestionCount, correctCount = x.CorrectCount,
+                questionCount = x.QuestionCount, correctCount = x.CorrectCount, score = x.Score,   // To-be T21
                 createdAtUtc = Utc(x.CreatedAtUtc), finishedAtUtc = Utc(x.FinishedAtUtc), deadlineUtc = Utc(x.DeadlineUtc),
                 durationSeconds = end.HasValue ? (long?)Math.Max(0, Math.Round((end.Value - x.CreatedAtUtc).TotalSeconds)) : null,
                 // Số câu đã kiểm tra (FE ẩn "Bỏ phiên" khi > 0)
@@ -341,6 +343,8 @@ public class PracticeController : ControllerBase
         try { draft = PracticeCheck.Merge(Snapshot(row), Draft(row), Checked(row), request.Answers); }
         catch (PracticeQuestionLockedException) { return Deny("PRACTICE_QUESTION_LOCKED"); }
         catch (ArgumentException) { return BadRequest(ApiResponse<string>.Fail("INVALID_SELECTION")); }
+        // T21 (QT21-5): thời gian làm câu kẹp theo thời gian thực đã trôi (+ ân hạn); câu không gửi giữ giá trị cũ
+        draft = AnswerTiming.Clamp(draft, Draft(row), now - row.CreatedAtUtc + TimingGrace);
         row.DraftJson = JsonSerializer.Serialize(draft, Json);
         row.Revision++;
         await _db.SaveChangesAsync(); await tx.CommitAsync();
@@ -368,7 +372,7 @@ public class PracticeController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new
         {
             id = row.Id, state = row.State, revision = row.Revision, questionCount = row.QuestionCount,
-            correctCount = row.CorrectCount, finishedAtUtc = Utc(row.FinishedAtUtc)
+            correctCount = row.CorrectCount, score = row.Score, finishedAtUtc = Utc(row.FinishedAtUtc)   // To-be T21: score
         }));
     }
 
@@ -392,7 +396,7 @@ public class PracticeController : ControllerBase
         {
             var previous = Draft(row).FirstOrDefault(x => x.QuestionId == questionId) ?? new AttemptAnswerDto(questionId, Array.Empty<Guid>());
             await tx.CommitAsync();
-            return Ok(ApiResponse<object>.Ok(new { result = PracticeCheck.Result(question, previous), revision = row.Revision }));
+            return Ok(ApiResponse<object>.Ok(new { result = PracticeCheck.Result(question, previous, ScoringPolicies.IsPartial(snapshot)), revision = row.Revision }));
         }
         if (row.State != "inProgress") return Deny("PRACTICE_CLOSED");
         if (request.Revision != row.Revision) return Deny("CONCURRENCY_CONFLICT");
@@ -404,7 +408,7 @@ public class PracticeController : ControllerBase
         row.Revision++;
         await _db.SaveChangesAsync(); await tx.CommitAsync();
         var answered = draft.First(x => x.QuestionId == questionId);
-        return Ok(ApiResponse<object>.Ok(new { result = PracticeCheck.Result(question, answered), revision = row.Revision }));
+        return Ok(ApiResponse<object>.Ok(new { result = PracticeCheck.Result(question, answered, ScoringPolicies.IsPartial(snapshot)), revision = row.Revision }));
     }
 
     [HttpGet("{id:guid}/review")]
@@ -416,6 +420,7 @@ public class PracticeController : ControllerBase
         if (row.State != "finished") return Deny("PRACTICE_NOT_FINISHED");
         var byQuestion = Draft(row).ToDictionary(x => x.QuestionId);
         var reviewSnapshot = Snapshot(row);
+        var partial = ScoringPolicies.IsPartial(reviewSnapshot);   // To-be T21
         var questions = reviewSnapshot.Questions.Select(question =>
         {
             var answer = byQuestion.GetValueOrDefault(question.Id) ?? new AttemptAnswerDto(question.Id, Array.Empty<Guid>());
@@ -426,6 +431,8 @@ public class PracticeController : ControllerBase
                 groupId = question.GroupId,   // To-be T18
                 // To-be T16: cùng hàm chấm với điểm; câu điền ngắn trả bài làm + đáp án chấp nhận, không có lựa chọn
                 selectedAnswerIds = answer.SelectedAnswerIds, isCorrect = AnswerGrading.IsCorrect(question, answer),
+                // To-be T21: tỉ lệ điểm (luyện tập luôn chấm từng phần; phiên cũ tất cả-hoặc-không) + thời gian làm câu
+                scoreFraction = AnswerGrading.ScoreFraction(question, answer, partial), timeMs = answer.TimeMs,
                 text = shortAnswer ? answer.Text : null,
                 acceptedAnswers = shortAnswer ? AnswerGrading.AcceptedAnswers(question) : null,
                 // To-be T17: câu trả lời từng mục + đáp án đúng từng mục + vế phải theo thứ tự đã thấy
@@ -441,7 +448,7 @@ public class PracticeController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new
         {
             id = row.Id, state = row.State, kind = row.Kind, revealMode = row.RevealMode, questionCount = row.QuestionCount,
-            correctCount = row.CorrectCount, finishedAtUtc = Utc(row.FinishedAtUtc), questions,
+            correctCount = row.CorrectCount, score = row.Score, finishedAtUtc = Utc(row.FinishedAtUtc), questions,   // To-be T21: score
             groups = AttemptSnapshotFactory.GroupsForStudent(reviewSnapshot, MediaUrlFactory.For(_media, row.UserId))   // To-be T18
         }));
     }

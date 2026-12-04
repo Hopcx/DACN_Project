@@ -12,13 +12,16 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 - **Đối chiếu tự động:** smoke `TOBE_ENDPOINT_DOC` (trong `tests/DependencyInjectionSmoke`) kiểm rằng mọi route `[Http*]` của các controller dưới đây đều có dòng `` `METHOD /web/...` `` trong file này. Chiều ngược lại, mọi gạch đầu dòng bắt đầu bằng route cũng phải ứng với route thật. Thêm hoặc bỏ route thì sửa file này.
 
 ## Quy ước chung
-- **Snapshot bài làm** (lượt thi/phiên luyện tập) chụp lúc bắt đầu, phiên bản hiện tại là **v7**:
+- **Snapshot bài làm** (lượt thi/phiên luyện tập) chụp lúc bắt đầu, phiên bản hiện tại là **v8**:
   - v2: lời giải.
   - v3: chương/tag.
   - v4: media.
   - v5: điền ngắn.
   - v6: ghép cặp/nhiều mệnh đề.
   - v7: đoạn dùng chung.
+  - v8 (T21): `scoringPolicy` (`allOrNothing` | `partial`) — cách chấm chụp lúc bắt đầu; snapshot cũ = `allOrNothing`.
+- **Chấm điểm (T21):** `allOrNothing` = mọi câu đúng/sai cả câu. `partial` = câu nhiều mệnh đề 4 ý theo bảng THPT 2025 (1/2/3/4 ý đúng → 10% / 25% / 50% / 100% điểm câu), số ý khác theo tỉ lệ (làm tròn xuống 2 chữ số); ghép cặp theo tỉ lệ cặp đúng; loại 1–4 vẫn cả câu. Ô bỏ trống = sai, không điểm âm. Bài thi theo `Exams.ScoringPolicy`; luyện tập và thi thử luôn `partial`. `isCorrect` luôn là "đúng hoàn toàn".
+- **Thời gian làm câu (T21):** mỗi phần tử `answers[]` khi lưu có thể kèm `timeMs` (ms câu đã hiện trên màn hình, cộng dồn). Âm → 400; server kẹp mỗi câu và tổng theo thời gian thực từ lúc bắt đầu (+5 giây); không gửi → giữ giá trị cũ. Chỉ để phân tích, không ảnh hưởng điểm.
 - **Snapshot cũ vẫn đọc được.** Sửa ngân hàng câu hỏi sau khi bắt đầu không làm đổi bài làm.
 - **DTO làm bài** không bao giờ chứa đáp án đúng, cờ `isCorrect`, `sourceQuestionId`, `point`, đáp án chấp nhận của câu điền ngắn hay cặp đúng của câu ghép cặp.
   - Loại 4: `options` rỗng.
@@ -114,8 +117,8 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 ## Bài thi và mã đề
 - `GET /web/exams` — ExamManagement.
 - `GET /web/exams/{id}` — ExamManagement.
-- `POST /web/exams` — ExamManagement.
-- `PUT /web/exams/{id}` — ExamManagement.
+- `POST /web/exams` — ExamManagement. Body có `scoringPolicy` (0 = chấm cả câu, mặc định; 1 = chấm từng phần); giá trị khác → 400.
+- `PUT /web/exams/{id}` — ExamManagement. Đổi `scoringPolicy` khi bài thi đã có lượt làm bài → 409.
 - `DELETE /web/exams/{id}` — ExamManagement.
 - `GET /web/exams/subjects` — ExamManagement.
 - `GET /web/exams/{id:int}/question-options` — ExamManagement. Có `groupId`/`groupOrder`/`groupTitle`; ẩn câu con của đoạn đang ẩn hoặc đoạn còn câu con bị ẩn.
@@ -131,7 +134,7 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 
 ## Làm bài thi (học viên, T4, T8, T15–T18)
 - `POST /web/exam-schedules/{scheduleId:int}/attempts` — Student. Bắt đầu hoặc tiếp tục lượt thi.
-  - Chụp snapshot v7 và ghi `MediaReferences` (gồm media của đoạn).
+  - Chụp snapshot v8 (kèm cách chấm của bài thi) và ghi `MediaReferences` (gồm media của đoạn).
   - Trả trạng thái lượt gồm `questions`, `groups`, `savedAnswers` và `revision`.
 - `GET /web/attempts/mine` — Student.
 - `GET /web/attempts/{id:guid}` — Student, chỉ chủ lượt. Câu hỏi, `groups` và URL media chỉ có khi đang làm.
@@ -139,7 +142,7 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 - `POST /web/attempts/{id:guid}/submit` — Student. Idempotent.
 - `GET /web/attempts/{id:guid}/review` — Student.
   - Chỉ khi lượt đã chốt, không bị hủy, `AllowViewResult` và lịch đã kết thúc. Ngược lại: `ATTEMPT_VOIDED`, `ATTEMPT_NOT_FINALIZED`, `RESULT_NOT_RELEASED`, `REVIEW_NOT_RELEASED`.
-  - Mỗi câu có `selectedAnswerIds`, `isCorrect`, `options[].isCorrect`/`matchId`/`matchContent`, `text`/`acceptedAnswers` (loại 4), `items`/`correctItems`/`matches` (loại 5–6), `explanation`, `media` và `groupId`; kèm `groups`.
+  - Mỗi câu có `selectedAnswerIds`, `isCorrect`, `options[].isCorrect`/`matchId`/`matchContent`, `text`/`acceptedAnswers` (loại 4), `items`/`correctItems`/`matches` (loại 5–6), `explanation`, `media` và `groupId`; kèm `groups`. T21: thêm `scoreFraction` (0–1), `point`, `earnedPoints` (làm tròn 2 chữ số), `timeMs`; response có `scoringPolicy`.
 - `GET /web/attempts/{id:guid}/visibility-count` — Student.
 - `POST /web/attempts/{id:guid}/visibility-hidden` — Student.
 - `GET /web/review-flags` — Student. Đánh dấu câu khi xem lại (T8). Query `sourceKind=exam|practice&sourceId`; trả `questionIds` theo thứ tự snapshot.
@@ -158,11 +161,11 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 - `GET /web/student/practice/mine` — Student. Phân trang `page`/`pageSize`; mỗi phiên có `state` (`expired` = thi thử quá hạn chưa chốt), `checkedCount` và `durationSeconds`: đã nộp = nộp − tạo; `expired` = hạn − tạo (đúng thời lượng được cấp, T19); đang làm = null.
 - `GET /web/student/practice/{id:guid}` — Student, chỉ chủ phiên. Trả `questions`, `groups`, `answers` và `checked`.
 - `PUT /web/student/practice/{id:guid}/answers` — Student. Câu đã chốt bị đổi → `PRACTICE_QUESTION_LOCKED`.
-- `POST /web/student/practice/{id:guid}/questions/{questionId:guid}/check` — Student. Chỉ cho `perQuestion`, nếu không → `PRACTICE_CHECK_NOT_ALLOWED`.
+- `POST /web/student/practice/{id:guid}/questions/{questionId:guid}/check` — Student. T21: kết quả có `scoreFraction`. Chỉ cho `perQuestion`, nếu không → `PRACTICE_CHECK_NOT_ALLOWED`.
   - Body `{ revision, selectedAnswerIds?, text?, items? }`; trống → `INVALID_SELECTION`.
   - Kết quả có `isCorrect`, `correctAnswerIds`, `acceptedAnswers`, `correctItems` và `explanation`.
 - `POST /web/student/practice/{id:guid}/finish` — Student.
-- `GET /web/student/practice/{id:guid}/review` — Student. Chỉ khi phiên đã nộp.
+- `GET /web/student/practice/{id:guid}/review` — Student. Chỉ khi phiên đã nộp. T21: mỗi câu có `scoreFraction`, `timeMs`; phiên có `score`.
 - `POST /web/student/practice/{id:guid}/retry` — Student. Chụp lại cùng các câu gốc từ ngân hàng hiện tại; giữ đoạn khi còn đủ câu con.
 - `DELETE /web/student/practice/{id:guid}` — Student. Bỏ phiên đang làm và xóa `MediaReferences` của phiên.
 
@@ -185,5 +188,5 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
   - Giới hạn 500 học viên, 200 lịch: `CLASS_TOO_LARGE`.
 - `GET /web/teacher/classes/{classId:int}/analysis` — Teacher. Báo cáo lớp:
   - Theo chương: học viên "Yếu".
-  - Câu hay sai: tỉ lệ đúng < 40% với ≥ 10 lượt, kèm đáp án nhiễu hoặc câu trả lời sai phổ biến (loại 4).
-- `GET /web/teacher/classes/{classId:int}/report.xlsx` — Teacher. File 4 sheet, ≤ 10 MB (`EXPORT_TOO_LARGE`); có audit `class.report.export`.
+  - Câu hay sai: tỉ lệ đúng < 40% với ≥ 10 lượt, kèm đáp án nhiễu hoặc câu trả lời sai phổ biến (loại 4). T21: thêm `averageScore` (%, tính cả đúng một phần) và `medianTimeMs`.
+- `GET /web/teacher/classes/{classId:int}/report.xlsx` — Teacher. File 4 sheet (T21: sheet câu hay sai thêm cột điểm trung bình câu và thời gian trung vị), ≤ 10 MB (`EXPORT_TOO_LARGE`); có audit `class.report.export`.

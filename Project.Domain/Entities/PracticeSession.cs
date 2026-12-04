@@ -21,6 +21,8 @@ public class PracticeSession
     public int Revision { get; set; }
     public int QuestionCount { get; set; }
     public int? CorrectCount { get; set; }
+    // To-be T21 (QT21-6): tổng tỉ lệ điểm (chấm từng phần) của phiên đã chốt; CorrectCount = số câu đúng hoàn toàn
+    public decimal? Score { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? FinishedAtUtc { get; set; }
     public DateTime? DeadlineUtc { get; set; }

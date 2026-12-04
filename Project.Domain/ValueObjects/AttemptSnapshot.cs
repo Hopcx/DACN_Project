@@ -11,10 +11,12 @@ namespace Project.Domain.ValueObjects;
 // MatchOrder (right sides shuffled once at capture); multi-statement (type 6) options are statements, IsCorrect = statement is true.
 // Version 7 (To-be T18): Groups = shared passages (text + media) captured at start; questions of a group carry GroupId (snapshot
 // group Guid) and are contiguous in GroupOrder.
+// Version 8 (To-be T21, QT21-1): ScoringPolicy ("allOrNothing" | "partial") captured at start; null (v1–v7) = all-or-nothing.
 public sealed record AttemptSnapshot(int Version, int ExamId, int ExamDetailId, string ExamName,
-    string VariantCode, IReadOnlyList<AttemptQuestionSnapshot> Questions, IReadOnlyList<AttemptGroupSnapshot>? Groups = null)
+    string VariantCode, IReadOnlyList<AttemptQuestionSnapshot> Questions, IReadOnlyList<AttemptGroupSnapshot>? Groups = null,
+    string? ScoringPolicy = null)
 {
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
 }
 
 // Optional fields are last so older JSON (v1 without Explanation, v1/v2 without ChapterId/TagIds) still deserializes.

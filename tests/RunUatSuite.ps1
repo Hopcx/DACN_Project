@@ -40,6 +40,7 @@ $suite = @(
     @{ Name = 'TaskToBeT16ShortAnswerApiSmoke'; Browser = $false; Marker = 'TOBE_T16_SHORT_ANSWER_SMOKE' },
     @{ Name = 'TaskToBeT17MatchingStatementsApiSmoke'; Browser = $false; Marker = 'TOBE_T17_MATCHING_STATEMENTS_SMOKE' },
     @{ Name = 'TaskToBeT18QuestionGroupsApiSmoke'; Browser = $false; Marker = 'TOBE_T18_QUESTION_GROUPS_SMOKE' },
+    @{ Name = 'TaskToBeT21PartialScoringApiSmoke'; Browser = $false; Marker = 'TOBE_T21_PARTIAL_SCORING_SMOKE' },
     @{ Name = 'TaskP1RoleRegressionSmoke';     Browser = $true;  Marker = 'P1_ROLE_REGRESSION_SMOKE' },
     @{ Name = 'TaskP4FrontendSmoke';           Browser = $true;  Marker = 'P4_FRONTEND_SMOKE' },
     @{ Name = 'TaskToBeT7PracticeFrontendSmoke'; Browser = $true; Marker = 'TOBE_T7_PRACTICE_FRONTEND_SMOKE' },

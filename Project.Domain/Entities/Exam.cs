@@ -29,6 +29,9 @@ namespace Project.Domain.Entities
 
         public double PassMark { get; set; }
 
+        /// <summary>T21 (QT21-1): 0 = chấm cả câu (mặc định), 1 = chấm từng phần. Chụp vào snapshot lúc bắt đầu làm bài.</summary>
+        public byte ScoringPolicy { get; set; }
+
         public bool? AllowViewResult { get; set; }
 
         public int Duration { get; set; }

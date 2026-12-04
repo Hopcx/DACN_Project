@@ -32,6 +32,7 @@ MatchingStatementsSmoke.Run();
 QuestionGroupsSmoke.Run();
 EndpointDocSmoke.Run();
 await ReverseProxySmoke.Run();
+PartialScoringSmoke.Run();
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();

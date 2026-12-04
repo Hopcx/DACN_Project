@@ -31,13 +31,18 @@ public sealed class PracticeFinalizer
             """);
     }
 
-    /// <summary>Chấm theo nháp đã lưu (tất cả-hoặc-không), đóng phiên và thêm kết quả từng câu (T11). Không SaveChanges.</summary>
+    /// <summary>
+    /// Chấm theo nháp đã lưu, đóng phiên và thêm kết quả từng câu (T11). Không SaveChanges.
+    /// T21 (QT21-6): CorrectCount = số câu đúng hoàn toàn; Score = tổng tỉ lệ điểm (mỗi câu luyện tập 1 điểm, chấm theo snapshot).
+    /// </summary>
     public static async Task ScoreAsync(ProjectDACNDbContext db, PracticeSession row, DateTime finishedAtUtc)
     {
         if (row.State != "inProgress") return;
         var snapshot = JsonSerializer.Deserialize<AttemptSnapshot>(row.SnapshotJson, Json)!;
         var draft = JsonSerializer.Deserialize<List<AttemptAnswerDto>>(row.DraftJson, Json)!;
-        row.CorrectCount = (int)AttemptScoring.Calculate(snapshot, draft, 0).RawTotal;
+        var answers = AttemptSnapshotFactory.ValidateDraft(snapshot, draft).ToDictionary(x => x.QuestionId);
+        row.CorrectCount = snapshot.Questions.Count(q => AnswerGrading.IsCorrect(q, answers[q.Id]));
+        row.Score = AttemptScoring.Calculate(snapshot, draft, 0).StoredTotal;
         row.State = "finished";
         row.FinishedAtUtc = finishedAtUtc;
         row.Revision++;

@@ -38,10 +38,11 @@ public sealed class ClassReportQuery
         var chosen = data.ChosenAttempts.Values.Distinct().ToList();
         var rows = chosen.Count == 0 ? []
             : await _db.QuestionOutcomes.AsNoTracking().Where(o => o.SourceKind == "exam" && chosen.Contains(o.SourceId))
-                .Select(o => new { o.SourceId, o.UserId, o.SourceQuestionId, o.ChapterId, o.IsCorrect, o.SelectedAnswerIdsJson, o.AnswerText, o.ClassificationSource })
+                .Select(o => new { o.SourceId, o.UserId, o.SourceQuestionId, o.ChapterId, o.IsCorrect, o.SelectedAnswerIdsJson, o.AnswerText, o.ClassificationSource,
+                    o.ScoreFraction, o.TimeOnQuestionMs })   // To-be T21
                 .ToListAsync(ct);
         var outcomes = rows.Select(o => new ReportOutcome(o.UserId, o.SourceQuestionId, o.ChapterId, o.IsCorrect,
-            JsonSerializer.Deserialize<int[]>(o.SelectedAnswerIdsJson) ?? [], o.AnswerText)).ToList();
+            JsonSerializer.Deserialize<int[]>(o.SelectedAnswerIdsJson) ?? [], o.AnswerText, o.ScoreFraction, o.TimeOnQuestionMs)).ToList();
         // Review T12: đáp án đúng theo SNAPSHOT lúc thi (không theo ngân hàng hiện tại), đọc bằng OPENJSON trong SQL để không
         // kéo SnapshotJson về API. Chỉ dùng nội bộ để loại đáp án đúng khỏi "đáp án nhiễu"; không trả ra ngoài.
         var correctIds = chosen.Count == 0 ? new HashSet<int>()
@@ -98,7 +99,7 @@ public sealed class ClassReportQuery
                     // T16: câu điền ngắn hiện câu trả lời sai phổ biến nhất (đã chuẩn hóa) ở cột đáp án nhiễu
                     h.WrongText != null ? Shorten($"Trả lời: “{h.WrongText}”")
                         : h.DistractorAnswerId == null ? null : Shorten(distractors.GetValueOrDefault(h.DistractorAnswerId.Value) ?? "(đáp án đã xóa)"),
-                    h.DistractorCount);
+                    h.DistractorCount, h.AverageScore, h.MedianTimeMs);   // To-be T21
             }).ToList())
         { Ranking = data };
     }
@@ -111,7 +112,8 @@ public sealed record ReportChapterView(int? ChapterId, string? Name, bool Hidden
     int WeakCount, IReadOnlyList<ReportWeakStudent> WeakStudents);
 
 public sealed record ReportHardView(int QuestionId, string Content, bool Hidden, string? ChapterName, string? Level, int Answers,
-    int Correct, decimal? Rate, string? Distractor, int DistractorCount);
+    int Correct, decimal? Rate, string? Distractor, int DistractorCount,
+    decimal? AverageScore = null, int? MedianTimeMs = null);   // To-be T21: điểm trung bình (%) và thời gian trung vị (ms)
 
 public sealed record ReportThresholdsView(decimal WeakBelow, int MinQuestions, decimal HardBelow, int HardMinAnswers, int MaxHardQuestions);
 
