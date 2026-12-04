@@ -104,6 +104,25 @@ public static class AnswerGrading
         return answer!.SelectedAnswerIds.ToHashSet().SetEquals(correct);
     }
 
+    /// <summary>
+    /// T21 (QT21-2): tỉ lệ điểm của câu, từ 0 đến 1. Không chấm từng phần (hoặc loại 1–4) → 1 nếu đúng hoàn toàn, 0 nếu không.
+    /// Chấm từng phần: loại 6 (nhiều mệnh đề) có 4 ý theo bảng THPT 2025, số ý khác theo tỉ lệ; loại 5 (ghép cặp) theo tỉ lệ cặp đúng.
+    /// Mục bỏ trống tính là sai; không bao giờ âm. IsCorrect vẫn là "đúng hoàn toàn" (= ScoreFraction == 1).
+    /// </summary>
+    public static decimal ScoreFraction(AttemptQuestionSnapshot question, AttemptAnswerDto? answer, bool partial)
+    {
+        if (!partial || !HasItems(question)) return IsCorrect(question, answer) ? 1m : 0m;
+        var total = question.Options.Count;
+        if (total == 0 || answer?.Items is not { Count: > 0 }) return 0m;
+        var items = answer.Items.GroupBy(x => x.OptionId).ToDictionary(g => g.Key, g => g.First());
+        var right = question.Options.Count(option => items.TryGetValue(option.Id, out var item) &&
+            (question.QuestionTypeId == QuestionKinds.Matching
+                ? item.MatchId != null && item.MatchId == option.MatchId
+                : item.Value != null && item.Value == option.IsCorrect));
+        if (question.QuestionTypeId == QuestionKinds.Statements && total == 4) return ScoringPolicies.ThptFourStatements[right];
+        return ScoringPolicies.Proportion(right, total);
+    }
+
     /// <summary>Đáp án chấp nhận của câu điền ngắn (chỉ dùng khi được phép xem đáp án).</summary>
     public static IReadOnlyList<string> AcceptedAnswers(AttemptQuestionSnapshot question) =>
         IsShortAnswer(question) ? Array.AsReadOnly(question.Options.Where(x => x.IsCorrect).Select(x => x.Content).ToArray()) : [];

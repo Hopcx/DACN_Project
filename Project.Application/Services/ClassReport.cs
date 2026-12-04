@@ -2,13 +2,16 @@ namespace Project.Application.Services;
 
 /// <summary>Kết quả một câu trong lượt được tính của một học viên (To-be T12).</summary>
 // To-be T16: AnswerText = bài làm câu điền ngắn đã chuẩn hóa (loại khác null).
+// To-be T21: ScoreFraction = tỉ lệ điểm 0–1 (null → theo IsCorrect); TimeMs = thời gian làm câu (null = không có số liệu).
 public sealed record ReportOutcome(Guid UserId, int SourceQuestionId, int? ChapterId, bool IsCorrect, IReadOnlyList<int> SelectedAnswerIds,
-    string? AnswerText = null);
+    string? AnswerText = null, decimal? ScoreFraction = null, int? TimeMs = null);
 
 public sealed record ReportChapter(int? ChapterId, int Total, int Correct, decimal? Rate, int StudentCount, IReadOnlyList<Guid> WeakStudents);
 
 public sealed record ReportHardQuestion(int SourceQuestionId, int Answers, int Correct, decimal? Rate, int? DistractorAnswerId, int DistractorCount,
-    int? ChapterId = null, string? WrongText = null);
+    int? ChapterId = null, string? WrongText = null,
+    // To-be T21: điểm trung bình của câu (% , tính cả đúng một phần) và thời gian trung vị (ms) trên các lượt có số liệu
+    decimal? AverageScore = null, int? MedianTimeMs = null);
 
 public sealed record ClassReportResult(IReadOnlyList<ReportChapter> Chapters, IReadOnlyList<ReportHardQuestion> HardQuestions,
     int MaxAnswersPerQuestion, int QuestionCount);
@@ -55,10 +58,28 @@ public static class ClassReport
                 var chapter = x.Items.GroupBy(o => o.ChapterId).OrderByDescending(c => c.Count()).ThenBy(c => c.Key ?? int.MaxValue).First().Key;
                 return new ReportHardQuestion(x.Key, x.Answers, x.Correct, AnalysisRules.Rate(x.Correct, x.Answers),
                     distractor?.Key, distractor != null ? distractor.Count() : wrongText?.Count() ?? 0, chapter,
-                    distractor == null ? wrongText?.Key : null);
+                    distractor == null ? wrongText?.Key : null,
+                    AverageScore(x.Items), MedianTime(x.Items));
             })
             .OrderBy(x => (decimal)x.Correct / x.Answers).ThenByDescending(x => x.Answers).ThenBy(x => x.SourceQuestionId)
             .Take(MaxHardQuestions).ToList();
         return new ClassReportResult(chapters, hard, byQuestion.Count == 0 ? 0 : byQuestion.Max(g => g.Count()), byQuestion.Count);
+    }
+
+    // To-be T21: điểm trung bình (%), làm tròn 1 chữ số như tỉ lệ đúng; outcome cũ không có tỉ lệ thì theo IsCorrect
+    public static decimal? AverageScore(IEnumerable<ReportOutcome> items)
+    {
+        var list = items.ToList();
+        return list.Count == 0 ? null
+            : decimal.Round(100m * list.Average(o => o.ScoreFraction ?? (o.IsCorrect ? 1m : 0m)), 1, MidpointRounding.ToEven);
+    }
+
+    // To-be T21: trung vị thời gian làm câu (ms); số chẵn → trung bình hai giá trị giữa; không có số liệu → null
+    public static int? MedianTime(IEnumerable<ReportOutcome> items)
+    {
+        var times = items.Where(o => o.TimeMs.HasValue).Select(o => (long)o.TimeMs!.Value).OrderBy(x => x).ToArray();
+        if (times.Length == 0) return null;
+        var mid = times.Length / 2;
+        return (int)(times.Length % 2 == 1 ? times[mid] : (times[mid - 1] + times[mid]) / 2);
     }
 }

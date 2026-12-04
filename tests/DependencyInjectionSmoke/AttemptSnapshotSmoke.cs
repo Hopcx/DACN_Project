@@ -29,7 +29,7 @@ internal static class AttemptSnapshotSmoke
         }
         var snapshot = AttemptSnapshotFactory.Create(exam, variant);
         // To-be T4: snapshot v2 chụp lời giải (trim, rỗng → null)
-        Check(snapshot.Version == 7 && AttemptSnapshot.CurrentVersion == 7, "New snapshots must be version 7.");
+        Check(snapshot.Version == 8 && AttemptSnapshot.CurrentVersion == 8 && snapshot.ScoringPolicy == ScoringPolicies.AllOrNothing, "New snapshots must be version 8 (T21) with the exam scoring policy.");
         Check(snapshot.Questions[0].Explanation == "Vì A đúng", "Explanation must be captured and trimmed.");
         Check(snapshot.Questions[1].Explanation == null, "Blank explanation must become null.");
         var serialized = JsonSerializer.Serialize(snapshot);

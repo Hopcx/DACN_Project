@@ -30,7 +30,8 @@ public static class AttemptSnapshotFactory
             questions.Add(BuildQuestion(question, link.Point));
         }
         var (grouped, groups) = WithGroups(links.Select(x => x.Question).ToArray(), questions);   // T18
-        return new AttemptSnapshot(AttemptSnapshot.CurrentVersion, exam.Id, variant.Id, exam.Name, variant.Code, grouped, groups);
+        return new AttemptSnapshot(AttemptSnapshot.CurrentVersion, exam.Id, variant.Id, exam.Name, variant.Code, grouped, groups,
+            ScoringPolicies.FromExam(exam.ScoringPolicy));   // T21: cách chấm chụp lúc bắt đầu
     }
 
     // Dùng chung cho Exam và Practice (To-be T5): câu hoạt động, loại 1–6 (T16: 4 điền ngắn; T17: 5 ghép cặp, 6 nhiều mệnh đề), có nội dung.
@@ -163,6 +164,8 @@ public static class AttemptSnapshotFactory
             answers.Any(x => x == null || x.SelectedAnswerIds == null) ||
             answers.Select(x => x.QuestionId).Distinct().Count() != answers.Count)
             throw new ArgumentException("Danh sách câu trả lời thiếu hoặc chứa câu hỏi trùng.");
+        // T21: thời gian làm câu không âm (giới hạn trên do AnswerTiming kẹp theo thời gian thực)
+        if (answers.Any(x => x.TimeMs is < 0)) throw new ArgumentException("Thời gian làm câu không hợp lệ.");
         var questions = snapshot.Questions.ToDictionary(x => x.Id);
         foreach (var answer in answers)
         {
@@ -203,7 +206,10 @@ public static class AttemptSnapshotFactory
             }
             return new AttemptAnswerDto(question.Id, Array.AsReadOnly(question.Options.Where(option => answer != null &&
                 answer.SelectedAnswerIds.Contains(option.Id)).Select(option => option.Id).ToArray()));
-        }).ToArray());
+        })
+        // T21: giữ thời gian làm câu client gửi (đã kiểm không âm) qua bước chuẩn hóa
+        .Select(normalized => normalized with { TimeMs = incoming.TryGetValue(normalized.QuestionId, out var sent) ? sent.TimeMs : null })
+        .ToArray());
     }
 
     private static void ValidateItems(AttemptQuestionSnapshot question, AttemptAnswerDto answer)

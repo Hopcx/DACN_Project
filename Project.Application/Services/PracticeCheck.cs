@@ -12,7 +12,9 @@ public sealed class PracticeQuestionLockedException : Exception
 /// <summary>To-be T16: câu điền ngắn có Text (bài làm) và AcceptedAnswers (đáp án chấp nhận); loại 1–3 để null.</summary>
 public sealed record PracticeCheckResult(Guid QuestionId, IReadOnlyList<Guid> SelectedAnswerIds, bool IsCorrect,
     IReadOnlyList<Guid> CorrectAnswerIds, string? Explanation, string? Text = null, IReadOnlyList<string>? AcceptedAnswers = null,
-    IReadOnlyList<AttemptItemDto>? Items = null, IReadOnlyList<AttemptItemDto>? CorrectItems = null);
+    IReadOnlyList<AttemptItemDto>? Items = null, IReadOnlyList<AttemptItemDto>? CorrectItems = null,
+    // T21: tỉ lệ điểm 0–1 của câu (chấm từng phần với câu nhiều mệnh đề / ghép cặp); IsCorrect = đúng hoàn toàn
+    decimal ScoreFraction = 0m);
 
 /// <summary>
 /// To-be T6: chế độ "kiểm tra từng câu" — hàm thuần, không DB. Câu đã chốt giữ nguyên lựa chọn đến khi nộp;
@@ -25,7 +27,7 @@ public static class PracticeCheck
         Result(question, new AttemptAnswerDto(question.Id, selected));
 
     /// <summary>T16: cùng quy tắc với điểm (<see cref="AnswerGrading"/>), gồm câu điền ngắn.</summary>
-    public static PracticeCheckResult Result(AttemptQuestionSnapshot question, AttemptAnswerDto answer)
+    public static PracticeCheckResult Result(AttemptQuestionSnapshot question, AttemptAnswerDto answer, bool partial = false)
     {
         var shortAnswer = AnswerGrading.IsShortAnswer(question);
         var correct = shortAnswer || AnswerGrading.HasItems(question) ? Array.Empty<Guid>() : question.Options.Where(x => x.IsCorrect).Select(x => x.Id).ToArray();
@@ -33,7 +35,8 @@ public static class PracticeCheck
             Array.AsReadOnly(correct), question.Explanation,
             shortAnswer ? answer.Text : null, shortAnswer ? AnswerGrading.AcceptedAnswers(question) : null,
             // T17: ghép cặp / nhiều mệnh đề — câu trả lời từng mục và đáp án đúng từng mục (sau khi chốt)
-            AnswerGrading.HasItems(question) ? answer.Items ?? [] : null, AnswerGrading.CorrectItems(question));
+            AnswerGrading.HasItems(question) ? answer.Items ?? [] : null, AnswerGrading.CorrectItems(question),
+            AnswerGrading.ScoreFraction(question, answer, partial));
     }
 
     /// <summary>Kết quả các câu đã chốt theo thứ tự snapshot (cho GET phiên perQuestion).</summary>
@@ -42,7 +45,8 @@ public static class PracticeCheck
     {
         var answers = draft.ToDictionary(x => x.QuestionId);
         return Array.AsReadOnly(snapshot.Questions.Where(x => checkedIds.Contains(x.Id))
-            .Select(x => Result(x, answers.TryGetValue(x.Id, out var a) ? a : new AttemptAnswerDto(x.Id, Array.Empty<Guid>()))).ToArray());
+            .Select(x => Result(x, answers.TryGetValue(x.Id, out var a) ? a : new AttemptAnswerDto(x.Id, Array.Empty<Guid>()),
+                ScoringPolicies.IsPartial(snapshot))).ToArray());
     }
 
     /// <summary>
@@ -56,11 +60,14 @@ public static class PracticeCheck
     {
         var question = snapshot.Questions.FirstOrDefault(x => x.Id == questionId) ?? throw new ArgumentException("Câu hỏi không thuộc phiên.");
         if (checkedIds.Contains(questionId)) throw new ArgumentException("Câu hỏi đã được kiểm tra.");
-        var answer = new AttemptAnswerDto(questionId, selected ?? Array.Empty<Guid>(), text, items);
+        // T21: giữ thời gian làm câu đã lưu của chính câu này
+        var answer = new AttemptAnswerDto(questionId, selected ?? Array.Empty<Guid>(), text, items,
+            draft.FirstOrDefault(x => x.QuestionId == questionId)?.TimeMs);
         if (!AnswerGrading.IsAnswered(question, answer))
             throw new ArgumentException(AnswerGrading.IsShortAnswer(question) ? "Hãy nhập câu trả lời trước khi kiểm tra." : "Hãy chọn đáp án trước khi kiểm tra.");
+        // T21: câu chưa trả lời nhưng đã có thời gian làm câu vẫn được giữ trong nháp
         var next = draft.Where(x => x.QuestionId != questionId &&
-            (x.SelectedAnswerIds.Count > 0 || !string.IsNullOrWhiteSpace(x.Text) || x.Items is { Count: > 0 })).ToList();
+            (x.SelectedAnswerIds.Count > 0 || !string.IsNullOrWhiteSpace(x.Text) || x.Items is { Count: > 0 } || x.TimeMs != null)).ToList();
         next.Add(answer);
         var validated = AttemptSnapshotFactory.ValidateDraft(snapshot, next);
         return (validated, Array.AsReadOnly(checkedIds.Append(questionId).ToArray()));
@@ -83,7 +90,8 @@ public static class PracticeCheck
                  (canonical[answer.QuestionId].Text ?? "") != (kept.Text ?? "") ||
                  !SameItems(canonical[answer.QuestionId].Items, kept.Items)))
                 throw new PracticeQuestionLockedException();
-        return Array.AsReadOnly(validated.Select(x => locked.TryGetValue(x.QuestionId, out var kept) ? kept : x).ToArray());
+        // T21: câu đã chốt giữ lựa chọn cũ nhưng vẫn nhận thời gian làm câu mới
+        return Array.AsReadOnly(validated.Select(x => locked.TryGetValue(x.QuestionId, out var kept) ? kept with { TimeMs = x.TimeMs ?? kept.TimeMs } : x).ToArray());
     }
 
     // T17: so câu trả lời từng mục (đã chuẩn hóa thứ tự bởi ValidateDraft)

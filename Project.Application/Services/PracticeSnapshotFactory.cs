@@ -86,6 +86,7 @@ public static class PracticeSnapshotFactory
             throw new ArgumentException("Câu hỏi không dùng được cho luyện tập.");
         var built = Array.AsReadOnly(questions.Select(x => AttemptSnapshotFactory.BuildQuestion(x, 1)).ToArray());
         var (grouped, groups) = AttemptSnapshotFactory.WithGroups(questions, built);
-        return new AttemptSnapshot(AttemptSnapshot.CurrentVersion, 0, 0, PracticeName, PracticeCode, grouped, groups);
+        // T21 (QT21-6): luyện tập và thi thử luôn chấm từng phần
+        return new AttemptSnapshot(AttemptSnapshot.CurrentVersion, 0, 0, PracticeName, PracticeCode, grouped, groups, ScoringPolicies.Partial);
     }
 }
