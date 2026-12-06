@@ -11,7 +11,7 @@ public class PracticeSessionConfiguration : IEntityTypeConfiguration<PracticeSes
     {
         entity.ToTable("PracticeSessions", t =>
         {
-            t.HasCheckConstraint("CK_PracticeSessions_Kind", "[Kind] IN ('practice','mock')");
+            t.HasCheckConstraint("CK_PracticeSessions_Kind", "[Kind] IN ('practice','mock','review')");
             t.HasCheckConstraint("CK_PracticeSessions_RevealMode", "[RevealMode] IN ('end','perQuestion')");
             t.HasCheckConstraint("CK_PracticeSessions_State", "[State] IN ('inProgress','finished')");
         });
@@ -25,6 +25,7 @@ public class PracticeSessionConfiguration : IEntityTypeConfiguration<PracticeSes
         entity.Property(x => x.DraftJson).HasColumnType("nvarchar(max)").IsRequired();
         entity.Property(x => x.CheckedJson).HasColumnType("nvarchar(max)").IsRequired().HasDefaultValue("[]");
         entity.Property(x => x.Score).HasPrecision(9, 2);   // To-be T21
+        entity.Property(x => x.CbmScore).HasPrecision(9, 2);   // To-be T23
         entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
         // Worker quét Thi thử quá hạn: index lọc chỉ chứa phiên đang làm có hạn nộp
         entity.HasIndex(x => x.DeadlineUtc).HasDatabaseName("IX_PracticeSessions_OpenDeadline")

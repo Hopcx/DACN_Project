@@ -15,13 +15,15 @@ using Project.Infrastructure.Persistence;
 namespace Project.Api.Controllers;
 
 public sealed record CreatePracticeRequest(int SubjectId, List<int>? ChapterIds, List<int>? QuestionLevelIds,
-    List<int>? TagIds, int QuestionCount, string? RevealMode, string? Kind = null, int? DurationMinutes = null);
+    List<int>? TagIds, int QuestionCount, string? RevealMode, string? Kind = null, int? DurationMinutes = null, bool Cbm = false);   // T23: Cbm
+// To-be T23 (Q23-6 a): phiên ôn tập theo môn — Ahead = "Ôn trước" (thẻ chưa đến hạn, hạn gần nhất); Cbm = chấm theo độ chắc chắn
+public sealed record CreateReviewSessionRequest(int SubjectId, bool Ahead = false, bool Cbm = false);
 public sealed record PracticeSaveRequest(int Revision, IReadOnlyList<AttemptAnswerDto>? Answers);
 public sealed record PracticeFinishRequest(int Revision);
 // To-be T16: Text = bài làm câu điền ngắn (loại 4)
 // To-be T17: Items = câu trả lời từng mục (ghép cặp / nhiều mệnh đề)
 public sealed record PracticeCheckRequest(int Revision, IReadOnlyList<Guid>? SelectedAnswerIds, string? Text = null,
-    IReadOnlyList<AttemptItemDto>? Items = null);
+    IReadOnlyList<AttemptItemDto>? Items = null, int? Confidence = null);   // T23: độ chắc chắn (phiên CBM)
 
 /// <summary>
 /// To-be T5: Luyện tập của học viên. Chỉ môn của lớp đã được duyệt (Q18); chỉ chủ phiên thấy phiên (người khác 404).
@@ -148,7 +150,7 @@ public class PracticeController : ControllerBase
         return new
         {
             id = row.Id, subjectId = row.SubjectId, subjectName, kind = row.Kind, revealMode = row.RevealMode,
-            state = row.State, revision = row.Revision, questionCount = row.QuestionCount, correctCount = row.CorrectCount, score = row.Score,   /* To-be T21 */
+            state = row.State, revision = row.Revision, questionCount = row.QuestionCount, correctCount = row.CorrectCount, score = row.Score, cbmScore = row.CbmScore,   /* To-be T21; T23: cbmScore */
             createdAtUtc = Utc(row.CreatedAtUtc), finishedAtUtc = Utc(row.FinishedAtUtc),
             // To-be T9: đồng hồ Thi thử chạy theo máy chủ
             deadlineUtc = Utc(row.DeadlineUtc), serverNow = DateTime.UtcNow, durationMinutes = DurationOf(row),
@@ -208,11 +210,14 @@ public class PracticeController : ControllerBase
         }));
     }
 
-    // Giới hạn phiên đang làm theo loại: 3 luyện tập (QT5-2 a), 1 thi thử (QT9-3 a)
+    // Giới hạn phiên đang làm theo loại: 3 luyện tập (QT5-2 a), 1 thi thử (QT9-3 a).
+    // To-be T23 (Q23-6 a): luyện tập và ôn tập dùng chung giới hạn 3 phiên.
     private async Task<IActionResult?> OpenLimitAsync(Guid userId, string kind)
     {
-        var open = await _db.PracticeSessions.CountAsync(x => x.UserId == userId && x.State == "inProgress" && x.Kind == kind);
-        return kind == PracticeSnapshotFactory.KindMock
+        var mock = kind == PracticeSnapshotFactory.KindMock;
+        var open = await _db.PracticeSessions.CountAsync(x => x.UserId == userId && x.State == "inProgress" &&
+            (mock ? x.Kind == PracticeSnapshotFactory.KindMock : x.Kind != PracticeSnapshotFactory.KindMock));
+        return mock
             ? open >= PracticeSnapshotFactory.MaxOpenMocks ? Deny("MOCK_ALREADY_OPEN") : null
             : open >= PracticeSnapshotFactory.MaxOpenSessions ? Deny("PRACTICE_TOO_MANY_OPEN") : null;
     }
@@ -231,7 +236,7 @@ public class PracticeController : ControllerBase
     {
         var userId = Actor(); if (userId == null) return Unauthorized();
         var (criteria, error) = PracticeSnapshotFactory.Normalize(request.SubjectId, request.ChapterIds,
-            request.QuestionLevelIds, request.TagIds, request.QuestionCount, request.RevealMode, request.Kind, request.DurationMinutes);
+            request.QuestionLevelIds, request.TagIds, request.QuestionCount, request.RevealMode, request.Kind, request.DurationMinutes, request.Cbm);
         if (criteria == null) return BadRequest(ApiResponse<string>.Fail(error!));
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         await LockAsync(userId.Value);
@@ -253,7 +258,65 @@ public class PracticeController : ControllerBase
         if (chosen == null) { await tx.CommitAsync(); return NotEnough(units.Sum(x => x.Count), criteria.QuestionCount); }
         var picked = chosen.SelectMany(x => x).ToList();
         if (!await AttachMediaAsync(picked)) { await tx.CommitAsync(); return Conflict(ApiResponse<string>.Fail("QUESTION_GROUPS_CHANGED")); }
-        var row = NewSession(userId.Value, criteria.SubjectId, criteria.RevealMode, criteria.Kind, criteria.DurationMinutes, criteria, null, picked);
+        var row = NewSession(userId.Value, criteria.SubjectId, criteria.RevealMode, criteria.Kind, criteria.DurationMinutes, criteria, null, picked, criteria.Cbm);
+        _db.PracticeSessions.Add(row);
+        await MediaReferenceWriter.AddFromJsonAsync(_db, "practice", row.Id, row.SnapshotJson);   // To-be T15
+        await _db.SaveChangesAsync(); await tx.CommitAsync();
+        return StatusCode(201, ApiResponse<object>.Ok(await StateAsync(row)));
+    }
+
+    /// <summary>
+    /// To-be T23 (Q23-6 a): phiên ôn tập của một môn. Lấy thẻ đến hạn (hạn ≤ hết hôm nay giờ VN; ưu tiên câu trong sổ lỗi, rồi hạn
+    /// sớm nhất) — hoặc "Ôn trước" (<c>ahead</c>): thẻ chưa đến hạn, hạn gần nhất — cho tới khi đủ
+    /// <see cref="PracticeSnapshotFactory.ReviewCards"/> thẻ. Câu thuộc đoạn dùng chung kéo theo cả đoạn (T18). Câu chụp lại từ
+    /// ngân hàng hiện tại; câu không còn dùng được bị bỏ qua (thẻ giữ). Luôn kiểm từng câu, không giới hạn giờ.
+    /// </summary>
+    [HttpPost("review")]
+    public async Task<IActionResult> CreateReview([FromBody] CreateReviewSessionRequest request)
+    {
+        var userId = Actor(); if (userId == null) return Unauthorized();
+        if (request.SubjectId <= 0) return BadRequest(ApiResponse<string>.Fail("Môn học không hợp lệ."));
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        await LockAsync(userId.Value);
+        if (!await AllowedSubjects(userId.Value).AnyAsync(x => x.Id == request.SubjectId))
+            return StatusCode(403, ApiResponse<string>.Fail("PRACTICE_SUBJECT_FORBIDDEN"));
+        await FinalizeExpiredOfUserAsync(userId.Value);
+        if (await OpenLimitAsync(userId.Value, PracticeSnapshotFactory.KindReview) is { } limited) { await tx.CommitAsync(); return limited; }
+        var now = DateTime.UtcNow;
+        // Q23-2/3: áp các nguồn chưa áp (bài thi đã được xem lại, lịch sử 90 ngày) trước khi chọn thẻ
+        await ReviewCardWriter.SyncAsync(_db, userId.Value, now);
+        await _db.SaveChangesAsync();
+        var endOfToday = ReviewRules.EndOfTodayUtc(now);
+        var cards = ReviewCardWriter.Selectable(_db, _db.ReviewCards.AsNoTracking().Where(c => c.UserId == userId && c.SubjectId == request.SubjectId));
+        var ranked = await (request.Ahead
+                ? cards.Where(c => c.DueAtUtc > endOfToday).OrderBy(c => c.DueAtUtc).ThenBy(c => c.SourceQuestionId)
+                : cards.Where(c => c.DueAtUtc <= endOfToday).OrderByDescending(c => c.InNotebook).ThenBy(c => c.DueAtUtc).ThenBy(c => c.SourceQuestionId))
+            .Select(c => c.SourceQuestionId).Take(200).ToListAsync();
+        var rank = ranked.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
+        var cardQuestions = (await _db.Questions.AsNoTracking().Include(x => x.Answers).Include(x => x.QuestionTags)
+                .Where(x => ranked.Contains(x.Id)).AsSplitQuery().ToListAsync())
+            .Where(x => PracticeSnapshotFactory.IsUsable(x, request.SubjectId)).ToList();
+        // T18: kéo theo các câu con khác của đoạn (đơn vị chỉ hợp lệ khi đủ câu con)
+        var groupIds = cardQuestions.Where(x => x.GroupId != null).Select(x => x.GroupId!.Value).Distinct().ToList();
+        var siblings = groupIds.Count == 0 ? new List<Question>()
+            : (await _db.Questions.AsNoTracking().Include(x => x.Answers).Include(x => x.QuestionTags)
+                    .Where(x => x.GroupId != null && groupIds.Contains(x.GroupId.Value) && !ranked.Contains(x.Id) && x.Status == 1)
+                    .AsSplitQuery().ToListAsync())
+                .Where(x => PracticeSnapshotFactory.IsUsable(x, request.SubjectId)).ToList();
+        var units = await UnitsAsync(cardQuestions.Concat(siblings).ToList());
+        var picked = new List<Question>(); var cardCount = 0;
+        foreach (var unit in units.Where(u => u.Any(q => rank.ContainsKey(q.Id)))
+                     .OrderBy(u => u.Where(q => rank.ContainsKey(q.Id)).Min(q => rank[q.Id])))
+        {
+            if (cardCount >= PracticeSnapshotFactory.ReviewCards) break;
+            if (picked.Count + unit.Count > GroupedSelection.MaxPracticeQuestions) continue;
+            picked.AddRange(unit);
+            cardCount += unit.Count(q => rank.ContainsKey(q.Id));
+        }
+        if (picked.Count == 0) { await tx.CommitAsync(); return Deny(request.Ahead ? "REVIEW_NOTHING_AHEAD" : "REVIEW_NOTHING_DUE"); }
+        if (!await AttachMediaAsync(picked)) { await tx.CommitAsync(); return Conflict(ApiResponse<string>.Fail("QUESTION_GROUPS_CHANGED")); }
+        var row = NewSession(userId.Value, request.SubjectId, "perQuestion", PracticeSnapshotFactory.KindReview, null, null, null, picked,
+            request.Cbm, request.Ahead);
         _db.PracticeSessions.Add(row);
         await MediaReferenceWriter.AddFromJsonAsync(_db, "practice", row.Id, row.SnapshotJson);   // To-be T15
         await _db.SaveChangesAsync(); await tx.CommitAsync();
@@ -261,7 +324,7 @@ public class PracticeController : ControllerBase
     }
 
     private static PracticeSession NewSession(Guid userId, int subjectId, string revealMode, string kind, int? durationMinutes,
-        PracticeSnapshotFactory.Criteria? criteria, Guid? retryOf, IReadOnlyList<Question> questions)
+        PracticeSnapshotFactory.Criteria? criteria, Guid? retryOf, IReadOnlyList<Question> questions, bool cbm = false, bool? ahead = null)
     {
         var now = DateTime.UtcNow;
         return new PracticeSession
@@ -273,7 +336,8 @@ public class PracticeController : ControllerBase
             {
                 subjectId, chapterIds = criteria?.ChapterIds ?? Array.Empty<int>(),
                 questionLevelIds = criteria?.QuestionLevelIds ?? Array.Empty<int>(), tagIds = criteria?.TagIds ?? Array.Empty<int>(),
-                questionCount = questions.Count, revealMode, kind, durationMinutes, retryOf
+                questionCount = questions.Count, revealMode, kind, durationMinutes, retryOf,
+                cbm, ahead   // To-be T23
             }, Json),
             SnapshotJson = JsonSerializer.Serialize(PracticeSnapshotFactory.Create(subjectId, questions), Json),
             DraftJson = "[]"
@@ -292,7 +356,7 @@ public class PracticeController : ControllerBase
             .Select(x => new
             {
                 x.Id, x.SubjectId, SubjectName = _db.Subjects.Where(s => s.Id == x.SubjectId).Select(s => s.Name).FirstOrDefault(),
-                x.Kind, x.RevealMode, x.State, x.QuestionCount, x.CorrectCount, x.Score, x.CreatedAtUtc, x.FinishedAtUtc, x.DeadlineUtc, x.CheckedJson
+                x.Kind, x.RevealMode, x.State, x.QuestionCount, x.CorrectCount, x.Score, x.CbmScore, x.CreatedAtUtc, x.FinishedAtUtc, x.DeadlineUtc, x.CheckedJson
             }).ToListAsync();
         var now = DateTime.UtcNow;
         var items = rows.Select(x =>
@@ -305,7 +369,7 @@ public class PracticeController : ControllerBase
             {
                 id = x.Id, subjectId = x.SubjectId, subjectName = x.SubjectName, kind = x.Kind, revealMode = x.RevealMode,
                 state = expired ? "expired" : x.State,
-                questionCount = x.QuestionCount, correctCount = x.CorrectCount, score = x.Score,   // To-be T21
+                questionCount = x.QuestionCount, correctCount = x.CorrectCount, score = x.Score, cbmScore = x.CbmScore,   // To-be T21; T23
                 createdAtUtc = Utc(x.CreatedAtUtc), finishedAtUtc = Utc(x.FinishedAtUtc), deadlineUtc = Utc(x.DeadlineUtc),
                 durationSeconds = end.HasValue ? (long?)Math.Max(0, Math.Round((end.Value - x.CreatedAtUtc).TotalSeconds)) : null,
                 // Số câu đã kiểm tra (FE ẩn "Bỏ phiên" khi > 0)
@@ -340,7 +404,7 @@ public class PracticeController : ControllerBase
         if (request.Revision != row.Revision) return Deny("CONCURRENCY_CONFLICT");
         IReadOnlyList<AttemptAnswerDto> draft;
         // T6: câu đã chốt giữ lựa chọn; payload đổi câu đã chốt → 409
-        try { draft = PracticeCheck.Merge(Snapshot(row), Draft(row), Checked(row), request.Answers); }
+        try { draft = PracticeCheck.Merge(Snapshot(row), Draft(row), Checked(row), request.Answers, PracticeSnapshotFactory.IsCbm(row.CriteriaJson)); }   // T23: CBM
         catch (PracticeQuestionLockedException) { return Deny("PRACTICE_QUESTION_LOCKED"); }
         catch (ArgumentException) { return BadRequest(ApiResponse<string>.Fail("INVALID_SELECTION")); }
         // T21 (QT21-5): thời gian làm câu kẹp theo thời gian thực đã trôi (+ ân hạn); câu không gửi giữ giá trị cũ
@@ -372,7 +436,7 @@ public class PracticeController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new
         {
             id = row.Id, state = row.State, revision = row.Revision, questionCount = row.QuestionCount,
-            correctCount = row.CorrectCount, score = row.Score, finishedAtUtc = Utc(row.FinishedAtUtc)   // To-be T21: score
+            correctCount = row.CorrectCount, score = row.Score, finishedAtUtc = Utc(row.FinishedAtUtc), cbmScore = row.CbmScore   // To-be T21: score; T23: cbmScore
         }));
     }
 
@@ -400,8 +464,12 @@ public class PracticeController : ControllerBase
         }
         if (row.State != "inProgress") return Deny("PRACTICE_CLOSED");
         if (request.Revision != row.Revision) return Deny("CONCURRENCY_CONFLICT");
+        // To-be T23 (Q23-8 a): phiên CBM phải chọn độ chắc chắn trước khi kiểm tra
+        if (PracticeSnapshotFactory.IsCbm(row.CriteriaJson) && request.Confidence is not (>= 1 and <= 3))
+            return BadRequest(ApiResponse<string>.Fail("CBM_CONFIDENCE_REQUIRED"));
         IReadOnlyList<AttemptAnswerDto> draft; IReadOnlyList<Guid> nextChecked;
-        try { (draft, nextChecked) = PracticeCheck.Apply(snapshot, Draft(row), checkedIds, questionId, request.SelectedAnswerIds, request.Text, request.Items); }
+        try { (draft, nextChecked) = PracticeCheck.Apply(snapshot, Draft(row), checkedIds, questionId, request.SelectedAnswerIds, request.Text, request.Items,
+            request.Confidence, PracticeSnapshotFactory.IsCbm(row.CriteriaJson)); }   // T23: CBM
         catch (ArgumentException) { return BadRequest(ApiResponse<string>.Fail("INVALID_SELECTION")); }
         row.DraftJson = JsonSerializer.Serialize(draft, Json);
         row.CheckedJson = JsonSerializer.Serialize(nextChecked, Json);
@@ -433,6 +501,7 @@ public class PracticeController : ControllerBase
                 selectedAnswerIds = answer.SelectedAnswerIds, isCorrect = AnswerGrading.IsCorrect(question, answer),
                 // To-be T21: tỉ lệ điểm (luyện tập luôn chấm từng phần; phiên cũ tất cả-hoặc-không) + thời gian làm câu
                 scoreFraction = AnswerGrading.ScoreFraction(question, answer, partial), timeMs = answer.TimeMs,
+                confidence = answer.Confidence,   // To-be T23 (CBM)
                 text = shortAnswer ? answer.Text : null,
                 acceptedAnswers = shortAnswer ? AnswerGrading.AcceptedAnswers(question) : null,
                 // To-be T17: câu trả lời từng mục + đáp án đúng từng mục + vế phải theo thứ tự đã thấy
@@ -448,7 +517,7 @@ public class PracticeController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new
         {
             id = row.Id, state = row.State, kind = row.Kind, revealMode = row.RevealMode, questionCount = row.QuestionCount,
-            correctCount = row.CorrectCount, score = row.Score, finishedAtUtc = Utc(row.FinishedAtUtc), questions,   // To-be T21: score
+            correctCount = row.CorrectCount, score = row.Score, cbmScore = row.CbmScore, finishedAtUtc = Utc(row.FinishedAtUtc), questions,   // To-be T21: score; T23: cbmScore
             groups = AttemptSnapshotFactory.GroupsForStudent(reviewSnapshot, MediaUrlFactory.For(_media, row.UserId))   // To-be T18
         }));
     }
@@ -481,7 +550,7 @@ public class PracticeController : ControllerBase
         if (!await AttachMediaAsync(picked)) { await tx.CommitAsync(); return Conflict(ApiResponse<string>.Fail("QUESTION_GROUPS_CHANGED")); }
         var row = NewSession(userId.Value, source.SubjectId, source.RevealMode, source.Kind,
             source.Kind == PracticeSnapshotFactory.KindMock ? DurationOf(source) ?? PracticeTiming.SuggestedMinutes(picked.Count) : null,
-            null, source.Id, picked);
+            null, source.Id, picked, PracticeSnapshotFactory.IsCbm(source.CriteriaJson));   // T23: giữ CBM khi làm lại
         _db.PracticeSessions.Add(row);
         await MediaReferenceWriter.AddFromJsonAsync(_db, "practice", row.Id, row.SnapshotJson);   // To-be T15
         await _db.SaveChangesAsync(); await tx.CommitAsync();

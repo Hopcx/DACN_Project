@@ -34,6 +34,7 @@ EndpointDocSmoke.Run();
 await ReverseProxySmoke.Run();
 PartialScoringSmoke.Run();
 ItemAnalysisSmoke.Run();   // T22
+ReviewSmoke.Run();   // T23
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();

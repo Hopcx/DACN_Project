@@ -1104,6 +1104,10 @@ namespace Project.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<decimal?>("CbmScore")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
+
                     b.Property<string>("CheckedJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1177,7 +1181,7 @@ namespace Project.Infrastructure.Migrations
 
                     b.ToTable("PracticeSessions", null, t =>
                         {
-                            t.HasCheckConstraint("CK_PracticeSessions_Kind", "[Kind] IN ('practice','mock')");
+                            t.HasCheckConstraint("CK_PracticeSessions_Kind", "[Kind] IN ('practice','mock','review')");
 
                             t.HasCheckConstraint("CK_PracticeSessions_RevealMode", "[RevealMode] IN ('end','perQuestion')");
 
@@ -1446,6 +1450,9 @@ namespace Project.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<byte?>("Confidence")
+                        .HasColumnType("tinyint");
+
                     b.Property<int?>("ExamScheduleId")
                         .HasColumnType("int");
 
@@ -1492,6 +1499,11 @@ namespace Project.Infrastructure.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("SourceKind", "SourceQuestionId"), new[] { "FinishedAtUtc" });
 
+                    b.HasIndex("SourceQuestionId", "FinishedAtUtc")
+                        .HasDatabaseName("IX_QuestionOutcomes_Question_Finished");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("SourceQuestionId", "FinishedAtUtc"), new[] { "TimeOnQuestionMs" });
+
                     b.HasIndex("UserId", "SubjectId", "FinishedAtUtc")
                         .HasDatabaseName("IX_QuestionOutcomes_User_Subject_Finished");
 
@@ -1501,9 +1513,11 @@ namespace Project.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_QuestionOutcomes_Classification", "[ClassificationSource] IN ('snapshot','current')");
 
+                            t.HasCheckConstraint("CK_QuestionOutcomes_Confidence", "[Confidence] IS NULL OR [Confidence] BETWEEN 1 AND 3");
+
                             t.HasCheckConstraint("CK_QuestionOutcomes_SelectedJson", "ISJSON([SelectedAnswerIdsJson]) = 1");
 
-                            t.HasCheckConstraint("CK_QuestionOutcomes_SourceKind", "[SourceKind] IN ('exam','practice','mock')");
+                            t.HasCheckConstraint("CK_QuestionOutcomes_SourceKind", "[SourceKind] IN ('exam','practice','mock','review')");
 
                             t.HasCheckConstraint("CK_QuestionOutcomes_TagIdsJson", "ISJSON([TagIdsJson]) = 1");
                         });
@@ -1608,6 +1622,113 @@ namespace Project.Infrastructure.Migrations
                     b.HasIndex("FamilyId", "IsRevoked");
 
                     b.ToTable("RefreshTokens");
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.ReviewCard", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SourceQuestionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CorrectStreak")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<double?>("Difficulty")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime>("DueAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("InNotebook")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Lapses")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastCorrectAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("LastReviewAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("LastWrongAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LastWrongSourceKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Reps")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ResolvedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<double?>("Stability")
+                        .HasColumnType("float");
+
+                    b.Property<int>("SubjectId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("WrongCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("UserId", "SourceQuestionId");
+
+                    b.HasIndex("UserId", "SubjectId", "DueAtUtc");
+
+                    b.HasIndex("UserId", "SubjectId", "InNotebook");
+
+                    b.ToTable("ReviewCards", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ReviewCards_Origin", "[Origin] IN ('wrong','manual')");
+
+                            t.HasCheckConstraint("CK_ReviewCards_Reason", "[ReasonCode] IS NULL OR [ReasonCode] IN ('notLearned','misconception','misread','calculation','guess')");
+                        });
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.ReviewCardSource", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SourceKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AppliedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId", "SourceKind", "SourceId");
+
+                    b.ToTable("ReviewCardSources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ReviewCardSources_SourceKind", "[SourceKind] IN ('exam','practice','mock','review')");
+                        });
                 });
 
             modelBuilder.Entity("Project.Domain.Entities.ReviewFlag", b =>
@@ -2388,6 +2509,24 @@ namespace Project.Infrastructure.Migrations
                     b.Navigation("Question");
 
                     b.Navigation("Tag");
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.ReviewCard", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.ReviewCardSource", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Project.Domain.Entities.ReviewFlag", b =>

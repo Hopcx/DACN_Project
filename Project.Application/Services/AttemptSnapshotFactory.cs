@@ -155,9 +155,10 @@ public static class AttemptSnapshotFactory
     // returning a canonical, detached draft; the future store owns revision and transaction.
     // To-be T16: loại 4 chỉ nhận Text (≤ 200 ký tự sau trim, không chọn đáp án); loại 1–3 không nhận Text.
     // To-be T17: loại 5–6 chỉ nhận Items (mỗi mục một vế trái/mệnh đề, không trùng; loại 5 MatchId thuộc câu, không dùng lại;
+    // To-be T23: <paramref name="keepConfidence"/> (phiên bật CBM) giữ độ chắc chắn 1–3; mặc định (bài thi, phiên thường) bỏ đi.
     // loại 6 Value); loại 1–4 không nhận Items. Nháp chuẩn: Items theo thứ tự lựa chọn, rỗng → null.
     public static IReadOnlyList<AttemptAnswerDto> ValidateDraft(AttemptSnapshot snapshot,
-        IReadOnlyList<AttemptAnswerDto>? answers)
+        IReadOnlyList<AttemptAnswerDto>? answers, bool keepConfidence = false)
     {
         const string invalid = "Câu hỏi hoặc đáp án không thuộc lượt thi, bị trùng hoặc chọn quá số lượng.";
         if (answers == null || answers.Count > snapshot.Questions.Count ||
@@ -166,6 +167,7 @@ public static class AttemptSnapshotFactory
             throw new ArgumentException("Danh sách câu trả lời thiếu hoặc chứa câu hỏi trùng.");
         // T21: thời gian làm câu không âm (giới hạn trên do AnswerTiming kẹp theo thời gian thực)
         if (answers.Any(x => x.TimeMs is < 0)) throw new ArgumentException("Thời gian làm câu không hợp lệ.");
+        if (keepConfidence && answers.Any(x => !ReviewRules.IsConfidence(x.Confidence))) throw new ArgumentException("Độ chắc chắn chỉ nhận 1, 2 hoặc 3.");
         var questions = snapshot.Questions.ToDictionary(x => x.Id);
         foreach (var answer in answers)
         {
@@ -208,7 +210,8 @@ public static class AttemptSnapshotFactory
                 answer.SelectedAnswerIds.Contains(option.Id)).Select(option => option.Id).ToArray()));
         })
         // T21: giữ thời gian làm câu client gửi (đã kiểm không âm) qua bước chuẩn hóa
-        .Select(normalized => normalized with { TimeMs = incoming.TryGetValue(normalized.QuestionId, out var sent) ? sent.TimeMs : null })
+        .Select(normalized => incoming.TryGetValue(normalized.QuestionId, out var sent)
+            ? normalized with { TimeMs = sent.TimeMs, Confidence = keepConfidence ? sent.Confidence : null } : normalized)
         .ToArray());
     }
 
