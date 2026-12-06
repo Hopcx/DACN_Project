@@ -43,10 +43,20 @@ public sealed class PracticeFinalizer
         var answers = AttemptSnapshotFactory.ValidateDraft(snapshot, draft).ToDictionary(x => x.QuestionId);
         row.CorrectCount = snapshot.Questions.Count(q => AnswerGrading.IsCorrect(q, answers[q.Id]));
         row.Score = AttemptScoring.Calculate(snapshot, draft, 0).StoredTotal;
+        // To-be T23 (Q23-8 a): điểm CBM (LAPT) — độ chắc chắn đọc từ nháp đã lưu, cùng tỉ lệ điểm với điểm thường
+        if (PracticeSnapshotFactory.IsCbm(row.CriteriaJson))
+        {
+            var partial = ScoringPolicies.IsPartial(snapshot);
+            var confidence = draft.GroupBy(x => x.QuestionId).ToDictionary(g => g.Key, g => g.First().Confidence);
+            row.CbmScore = snapshot.Questions.Sum(q => ReviewRules.CbmMark(AnswerGrading.ScoreFraction(q, answers[q.Id], partial),
+                AnswerGrading.IsAnswered(q, answers[q.Id]), confidence.GetValueOrDefault(q.Id)));
+        }
         row.State = "finished";
         row.FinishedAtUtc = finishedAtUtc;
         row.Revision++;
         await QuestionOutcomeWriter.AddForPracticeAsync(db, row);
+        // To-be T23 (Q23-1 a): áp vào thẻ ôn + sổ lỗi sai trong cùng transaction
+        await ReviewCardWriter.ApplySourceAsync(db, row.UserId, row.Kind, row.Id, DateTime.UtcNow);
     }
 
     /// <summary>Thi thử quá hạn + ân hạn: chốt bằng nháp đã lưu, FinishedAtUtc = hạn nộp. Trả true nếu vừa chốt.</summary>

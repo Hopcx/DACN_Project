@@ -106,7 +106,7 @@ public sealed class StudentAnalysisController : ControllerBase
             bySource = new
             {
                 exam = rows.Count(r => r.SourceKind == "exam"), practice = rows.Count(r => r.SourceKind == "practice"),
-                mock = rows.Count(r => r.SourceKind == "mock")
+                mock = rows.Count(r => r.SourceKind == "mock"), review = rows.Count(r => r.SourceKind == "review")   // To-be T23
             },
             currentClassificationCount = rows.Count(r => r.ClassificationSource == "current"),
             unchaptered = Group(unchaptered),

@@ -42,6 +42,7 @@ public static class QuestionOutcomeWriter
             IsAnswered = r.IsAnswered, SelectedAnswerIdsJson = JsonSerializer.Serialize(r.SelectedSourceAnswerIds),
             AnswerText = r.AnswerText,   // To-be T16 (đã giới hạn 200 ký tự trong ShortAnswerMatcher.StatsKey)
             ScoreFraction = r.ScoreFraction, TimeOnQuestionMs = r.TimeMs,   // To-be T21
+            Confidence = r.Confidence is { } c ? (byte)c : null,   // To-be T23
             FinishedAtUtc = finished, ClassificationSource = r.FromSnapshot ? "snapshot" : "current"
         }));
         return results.Count;
@@ -52,6 +53,6 @@ public static class QuestionOutcomeWriter
             row.Submission!.SubmittedAtUtc, row.SnapshotJson, row.Submission.AnswersJson, ct);
 
     public static Task<int> AddForPracticeAsync(ProjectDACNDbContext db, PracticeSession row, CancellationToken ct = default) =>
-        AddAsync(db, row.Kind == "mock" ? "mock" : "practice", row.Id, row.UserId, row.SubjectId, null,
+        AddAsync(db, row.Kind is "mock" or "review" ? row.Kind : "practice", row.Id, row.UserId, row.SubjectId, null,
             row.FinishedAtUtc!.Value, row.SnapshotJson, row.DraftJson, ct);
 }
