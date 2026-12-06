@@ -139,6 +139,7 @@ namespace Project.Infrastructure.Persistence.Repositories
             if (problem != null) throw new QuestionMetadataException(problem);
             Question question;
             byte? previousStatus = null;
+            List<MisconceptionCarryOld> carryOld = new();   // To-be T24
             if (id.HasValue)
             {
                 question = await _context.Questions.Include(x => x.Answers)
@@ -159,7 +160,14 @@ namespace Project.Infrastructure.Persistence.Repositories
                 question.ShortAnswerIgnoreDiacritics = incoming.ShortAnswerIgnoreDiacritics;   // To-be T16
                 question.ShortAnswerNumeric = incoming.ShortAnswerNumeric;
                 question.ShortAnswerTolerance = incoming.ShortAnswerTolerance;
-                // Physical removal is safe only for questions never placed in an exam.
+                // To-be T24 (Q24-3 a): nhớ liên kết hiểu sai của phương án cũ (cùng môn, chưa ẩn) để gắn lại theo nội dung trùng khớp
+                var oldAnswerIds = question.Answers.Select(x => x.Id).ToList();
+                var oldLinks = await _context.AnswerMisconceptions.AsNoTracking()
+                    .Where(x => oldAnswerIds.Contains(x.AnswerId) && x.Misconception.SubjectId == incoming.SubjectId && x.Misconception.Status != 255)
+                    .ToDictionaryAsync(x => x.AnswerId, x => x.MisconceptionId);
+                carryOld = question.Answers.OrderBy(x => x.Id).Where(x => oldLinks.ContainsKey(x.Id))
+                    .Select(x => new MisconceptionCarryOld(x.Content, x.IsCorrect, oldLinks[x.Id])).ToList();
+                // Physical removal is safe only for questions never placed in an exam (liên kết hiểu sai xóa theo cascade).
                 _context.Answers.RemoveRange(question.Answers);
                 // To-be T2: tập tag thay thế toàn bộ
                 _context.QuestionTags.RemoveRange(await _context.QuestionTags.Where(x => x.QuestionId == id.Value).ToListAsync());   // tổng kiểm (nợ T2 N-4): không I/O đồng bộ
@@ -178,6 +186,14 @@ namespace Project.Infrastructure.Persistence.Repositories
             }
             foreach (var tagId in newTags)
                 _context.QuestionTags.Add(new QuestionTag { QuestionId = question.Id, TagId = tagId });
+            if (carryOld.Count > 0)
+            {
+                var carried = MisconceptionCarry.Carry(carryOld, answers.Select(x => (x.Content, x.IsCorrect)).ToList(), question.QuestionTypeId);
+                for (var i = 0; i < answers.Count; i++)
+                    if (carried[i] is { } misconceptionId)
+                        _context.AnswerMisconceptions.Add(new AnswerMisconception
+                            { Answer = answers[i], MisconceptionId = misconceptionId, CreatedBy = answers[i].CreatedBy, CreatedAt = DateTime.UtcNow });
+            }
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
             var saved = await GetQuestionByIdAsync(question.Id);

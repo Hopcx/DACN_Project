@@ -87,6 +87,8 @@ namespace Project.Api
                 builder.Services.AddScoped<ItemAnalysisQuery>();
                 builder.Services.AddScoped<ChapterStore>();
                 builder.Services.AddScoped<TagStore>();
+                builder.Services.AddScoped<MisconceptionStore>();   // To-be T24
+                builder.Services.AddScoped<MisconceptionQuery>();   // To-be T24
                 builder.Services.AddScoped<Project.Application.Interfaces.Services.IExamVariantService, Project.Api.Services.ExamVariantStore>();
                 builder.Services.AddSingleton<IVerificationEmailSender, VerificationEmailSender>();
                 builder.Services.AddHostedService<ExpiredAccessTokenCleanupService>();

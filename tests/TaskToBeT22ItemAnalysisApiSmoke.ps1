@@ -201,10 +201,10 @@ SELECT CONCAT(@s,'|',@e,'|',@class,'|',@tag,'|',(SELECT QId FROM @QT WHERE N=1),
     $zip = [IO.Compression.ZipArchive]::new([IO.MemoryStream]::new($x.Content))
     $wb = [IO.StreamReader]::new($zip.GetEntry('xl/workbook.xml').Open()).ReadToEnd()
     $names = @(([xml]$wb).GetElementsByTagName('sheet') | ForEach-Object { $_.GetAttribute('name') })
-    Expect ($names -join '|') 'Xếp hạng lớp|Theo chương|Câu hay sai|Thông tin|Theo tag|Chất lượng câu hỏi' 'sheet names'
+    Expect ($names -join '|') 'Xếp hạng lớp|Theo chương|Câu hay sai|Thông tin|Theo tag|Chất lượng câu hỏi|Hiểu sai thường gặp' 'sheet names (T24: +1)'
     $all = ($zip.Entries | ForEach-Object { [IO.StreamReader]::new($_.Open()).ReadToEnd() }) -join "`n"
     if ($all -notmatch 'Có thể sai đáp án' -or $all -match [regex]::Escape("OK-$tag")) { throw 'xlsx quality sheet content / leak' }
-    Pass '6 sheet, cờ tiếng Việt, không lộ đáp án đúng'
+    Pass '7 sheet, cờ tiếng Việt, không lộ đáp án đúng'
     Write-Output "TOBE_T22_ITEM_ANALYSIS_SMOKE=PASS;DB=$Database;TAG=$tag"
 }
 finally {

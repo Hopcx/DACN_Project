@@ -21,10 +21,11 @@ public class TeacherClassController : ControllerBase
     private readonly ClassReportQuery _report;
     private readonly AuditWriter _audit;
     private readonly ItemAnalysisQuery _items;
+    private readonly MisconceptionQuery _misconceptions;   // To-be T24
 
     public TeacherClassController(ProjectDACNDbContext db, ClassMembershipStore membership, ClassRankingQuery ranking,
-        ClassReportQuery report, AuditWriter audit, ItemAnalysisQuery items)
-    { _db = db; _membership = membership; _ranking = ranking; _report = report; _audit = audit; _items = items; }
+        ClassReportQuery report, AuditWriter audit, ItemAnalysisQuery items, MisconceptionQuery misconceptions)
+    { _db = db; _membership = membership; _ranking = ranking; _report = report; _audit = audit; _items = items; _misconceptions = misconceptions; }
 
     private bool TryTeacher(out Guid teacherId) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out teacherId);
@@ -218,6 +219,22 @@ public class TeacherClassController : ControllerBase
         };
     }
 
+    // To-be T24 (Q24-4 a): "Hiểu sai thường gặp" — cùng lượt được tính của báo cáo lớp, lọc một lịch được tính nếu có scheduleId.
+    // Quyền như báo cáo lớp. Không trả đáp án đúng.
+    [HttpGet("{classId:int}/misconceptions")]
+    public async Task<IActionResult> Misconceptions(int classId, [FromQuery] int? scheduleId, CancellationToken ct)
+    {
+        if (!TryTeacher(out var teacherId)) return Unauthorized();
+        if (!await OwnsAsync(classId, teacherId)) return NotFound(ApiResponse<string>.Fail("Lớp không tồn tại"));
+        var load = await _misconceptions.LoadClassAsync(classId, scheduleId, ct);
+        return load.Error switch
+        {
+            null => Ok(ApiResponse<object>.Ok(load.View!)),
+            "SCHEDULE_NOT_COUNTED" => NotFound(ApiResponse<string>.Fail(load.Error)),
+            _ => UnprocessableEntity(ApiResponse<string>.Fail(load.Error)),
+        };
+    }
+
     // To-be T13 (Q14): xuất báo cáo lớp ra Excel (4 sheet). Quyền như ranking/analysis. Audit trước khi trả file —
     // ghi audit lỗi thì 500 và không có file. File chứa dữ liệu cá nhân học viên, không chứa đáp án đúng.
     // Review T13: chặn sau khi dựng file (phòng hờ); giới hạn bộ nhớ thật là ClassRankingQuery.MaxMembers/MaxSchedules (500 × 200),
@@ -239,7 +256,9 @@ public class TeacherClassController : ControllerBase
         // To-be T22: thêm sheet "Chất lượng câu hỏi" (mọi lịch được tính) và "Theo tag"
         // Review T22 (3/8): dùng lại dữ liệu xếp hạng của báo cáo và bỏ qua cache — mọi sheet cùng một thời điểm
         var items = (await _items.LoadClassAsync(classId, null, ct, report.Ranking, useCache: false)).View;
-        var bytes = XlsxWriter.Write(ClassReportExport.Build(report, new ClassReportExportInfo(cls.Name, cls.ClassCode, cls.Subject, exporter, now), items));
+        // To-be T24: sheet "Hiểu sai thường gặp" (mọi lịch được tính, cùng dữ liệu xếp hạng)
+        var misconceptions = (await _misconceptions.LoadClassAsync(classId, null, ct, report.Ranking)).View;
+        var bytes = XlsxWriter.Write(ClassReportExport.Build(report, new ClassReportExportInfo(cls.Name, cls.ClassCode, cls.Subject, exporter, now), items, misconceptions));
         if (bytes.Length > MaxReportBytes) return Conflict(ApiResponse<string>.Fail("EXPORT_TOO_LARGE"));
         var students = report.Ranking.Members.Count;
         _audit.Add(User, "class.report.export", "Class", classId.ToString(),

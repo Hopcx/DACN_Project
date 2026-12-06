@@ -66,6 +66,27 @@ namespace Project.Infrastructure.Migrations
                     b.ToTable("Answers");
                 });
 
+            modelBuilder.Entity("Project.Domain.Entities.AnswerMisconception", b =>
+                {
+                    b.Property<int>("AnswerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("MisconceptionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("AnswerId");
+
+                    b.HasIndex("MisconceptionId");
+
+                    b.ToTable("AnswerMisconceptions", (string)null);
+                });
+
             modelBuilder.Entity("Project.Domain.Entities.AnswerSubmission", b =>
                 {
                     b.Property<int>("Id")
@@ -1045,6 +1066,59 @@ namespace Project.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Project.Domain.Entities.Misconception", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("ChapterId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("tinyint");
+
+                    b.Property<int>("SubjectId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChapterId");
+
+                    b.HasIndex("SubjectId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("Misconceptions", (string)null);
+                });
+
             modelBuilder.Entity("Project.Domain.Entities.Permission", b =>
                 {
                     b.Property<int>("Id")
@@ -1653,6 +1727,9 @@ namespace Project.Infrastructure.Migrations
                     b.Property<DateTime?>("LastCorrectAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("LastMisconceptionId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("LastReviewAtUtc")
                         .HasColumnType("datetime2");
 
@@ -2067,6 +2144,25 @@ namespace Project.Infrastructure.Migrations
                     b.Navigation("Question");
                 });
 
+            modelBuilder.Entity("Project.Domain.Entities.AnswerMisconception", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.Answer", "Answer")
+                        .WithMany()
+                        .HasForeignKey("AnswerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Project.Domain.Entities.Misconception", "Misconception")
+                        .WithMany()
+                        .HasForeignKey("MisconceptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Answer");
+
+                    b.Navigation("Misconception");
+                });
+
             modelBuilder.Entity("Project.Domain.Entities.AnswerSubmission", b =>
                 {
                     b.HasOne("Project.Domain.Entities.Answer", "Answer")
@@ -2365,6 +2461,20 @@ namespace Project.Infrastructure.Migrations
                     b.HasOne("Project.Domain.Entities.MediaFile", null)
                         .WithMany()
                         .HasForeignKey("MediaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.Misconception", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.Chapter", null)
+                        .WithMany()
+                        .HasForeignKey("ChapterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Project.Domain.Entities.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

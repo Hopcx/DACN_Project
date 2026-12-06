@@ -69,6 +69,8 @@ namespace Project.Infrastructure.Persistence
         public DbSet<QuestionOutcome> QuestionOutcomes { get; set; }
         public DbSet<ReviewCard> ReviewCards { get; set; }   // To-be T23
         public DbSet<ReviewCardSource> ReviewCardSources { get; set; }   // To-be T23
+        public DbSet<Misconception> Misconceptions { get; set; }   // To-be T24
+        public DbSet<AnswerMisconception> AnswerMisconceptions { get; set; }   // To-be T24
         public DbSet<MediaFile> MediaFiles { get; set; }
         public DbSet<QuestionMedia> QuestionMedia { get; set; }
         public DbSet<MediaReference> MediaReferences { get; set; }

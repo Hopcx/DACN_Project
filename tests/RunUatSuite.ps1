@@ -43,6 +43,7 @@ $suite = @(
     @{ Name = 'TaskToBeT21PartialScoringApiSmoke'; Browser = $false; Marker = 'TOBE_T21_PARTIAL_SCORING_SMOKE' },
     @{ Name = 'TaskToBeT22ItemAnalysisApiSmoke'; Browser = $false; Marker = 'TOBE_T22_ITEM_ANALYSIS_SMOKE' },
     @{ Name = 'TaskToBeT23ReviewApiSmoke'; Browser = $false; Marker = 'TOBE_T23_REVIEW_SMOKE' },
+    @{ Name = 'TaskToBeT24MisconceptionApiSmoke'; Browser = $false; Marker = 'TOBE_T24_MISCONCEPTION_SMOKE' },
     @{ Name = 'TaskP1RoleRegressionSmoke';     Browser = $true;  Marker = 'P1_ROLE_REGRESSION_SMOKE' },
     @{ Name = 'TaskP4FrontendSmoke';           Browser = $true;  Marker = 'P4_FRONTEND_SMOKE' },
     @{ Name = 'TaskToBeT7PracticeFrontendSmoke'; Browser = $true; Marker = 'TOBE_T7_PRACTICE_FRONTEND_SMOKE' },
@@ -54,6 +55,7 @@ $suite = @(
     @{ Name = 'TaskToBeT17MatchingStatementsFrontendSmoke'; Browser = $true; Marker = 'TOBE_T17_MATCHING_STATEMENTS_FRONTEND_SMOKE' },
     @{ Name = 'TaskToBeT18QuestionGroupsFrontendSmoke'; Browser = $true; Marker = 'TOBE_T18_QUESTION_GROUPS_FRONTEND_SMOKE' },
     @{ Name = 'TaskToBeT23ReviewFrontendSmoke'; Browser = $true; Marker = 'TOBE_T23_REVIEW_FRONTEND_SMOKE' },
+    @{ Name = 'TaskToBeT24MisconceptionFrontendSmoke'; Browser = $true; Marker = 'TOBE_T24_MISCONCEPTION_FRONTEND_SMOKE' },
     @{ Name = 'TaskSessionRateLimitApiSmoke';  Browser = $false; Marker = 'SESSION_RATE_LIMIT_SMOKE' }
 )
 if ($Only.Count -gt 0) { $suite = @($suite | Where-Object { $Only -contains $_.Name }) }

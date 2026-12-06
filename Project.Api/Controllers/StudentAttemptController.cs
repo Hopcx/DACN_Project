@@ -142,10 +142,14 @@ public class StudentAttemptController : ControllerBase
             ?? new List<AttemptAnswerDto>();
         var byQuestion = answers.ToDictionary(x => x.QuestionId);
         var partial = ScoringPolicies.IsPartial(snapshot);   // To-be T21
+        // To-be T24 (Q24-5 a): hiểu sai của phương án sai đã chọn — chỉ ở đây (đã đủ điều kiện xem đáp án)
+        var hints = await MisconceptionHints.ForAnswersAsync(_db, snapshot.Questions.SelectMany(q =>
+            MisconceptionHints.SelectedWrong(q, byQuestion.GetValueOrDefault(q.Id)?.SelectedAnswerIds ?? [])));
         var questions = snapshot.Questions.Select(question =>
         {
             var answer = byQuestion.GetValueOrDefault(question.Id) ?? new AttemptAnswerDto(question.Id, Array.Empty<Guid>());
             var shortAnswer = AnswerGrading.IsShortAnswer(question);
+            var selected = answer.SelectedAnswerIds.ToHashSet();
             return new {
             id = question.Id, questionTypeId = question.QuestionTypeId, content = question.Content,
             groupId = question.GroupId,   // To-be T18
@@ -153,7 +157,8 @@ public class StudentAttemptController : ControllerBase
             // To-be T16: câu điền ngắn không có lựa chọn — trả bài làm + đáp án chấp nhận; mọi câu có isCorrect (cùng hàm với điểm)
             options = question.Options.Where(_ => !shortAnswer).Select(option => new {
                 id = option.Id, content = option.Content, isCorrect = option.IsCorrect,
-                matchId = option.MatchId, matchContent = option.MatchContent   // T17: cặp đúng (loại 5), chỉ khi được xem lại
+                matchId = option.MatchId, matchContent = option.MatchContent,   // T17: cặp đúng (loại 5), chỉ khi được xem lại
+                misconception = MisconceptionHints.For(question, option, selected, hints)   // To-be T24
             }).ToList(),
             text = shortAnswer ? answer.Text : null,
             acceptedAnswers = shortAnswer ? AnswerGrading.AcceptedAnswers(question) : null,

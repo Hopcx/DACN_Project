@@ -28,6 +28,8 @@ public class ReviewCard
     public DateTime? LastWrongAtUtc { get; set; }
     public string? LastWrongSourceKind { get; set; }
     public DateTime? ResolvedAtUtc { get; set; }
+    // To-be T24 (Q24-6 a): hiểu sai của phương án đã chọn ở lần sai gần nhất (không FK — hiểu sai ẩn thì không hiện)
+    public int? LastMisconceptionId { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
 }

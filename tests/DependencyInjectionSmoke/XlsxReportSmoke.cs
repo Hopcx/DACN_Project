@@ -54,9 +54,9 @@ internal static class XlsxReportSmoke
             [new ReportHardView(11, "Câu khó", true, "Chương 1", "Khó", 10, 2, 20m, "Nhiễu", 6)]) { Ranking = data };
         var sheets = ClassReportExport.Build(view, new ClassReportExportInfo("Lớp A", "LA-01", "Toán", "GV (gv)", end));
         // T22: thêm "Theo tag" và "Chất lượng câu hỏi" ở cuối (giữ thứ tự 4 sheet cũ); không có dữ liệu → sheet chỉ có tiêu đề
-        Check(sheets.Select(s => s.Name).SequenceEqual(new[] { "Xếp hạng lớp", "Theo chương", "Câu hay sai", "Thông tin", "Theo tag", "Chất lượng câu hỏi" }),
-            "Six sheets.");
-        Check(sheets[4].Rows.Count == 0 && sheets[5].Rows.Count == 0, "T22 sheets empty without data.");
+        Check(sheets.Select(s => s.Name).SequenceEqual(new[] { "Xếp hạng lớp", "Theo chương", "Câu hay sai", "Thông tin", "Theo tag", "Chất lượng câu hỏi", "Hiểu sai thường gặp" }),
+            "Seven sheets (T24: hiểu sai cuối cùng).");
+        Check(sheets[4].Rows.Count == 0 && sheets[5].Rows.Count == 0 && sheets[6].Rows.Count == 0, "T22/T24 sheets empty without data.");
         var t22 = ClassReportExport.Build(view with
             {
                 Tags = [new ReportTagView(7, "Hàm số", true, 16, 2, new MasteryEstimate(50m, 30.1m, 69.9m, 16m, AnalysisRules.NeedsImprovement, true), 1,
@@ -69,6 +69,23 @@ internal static class XlsxReportSmoke
             t22[4].Rows[0][8].Text == "Có" && t22[4].Rows[0][10].Text == "Học viên 4 (u4)", "Tag sheet.");
         Check(t22[5].Rows[0][5].Number == 0.5m && t22[5].Rows[0][8].Number == -0.2m && t22[5].Rows[0][12].Text == "Có thể sai đáp án; Phân biệt kém" &&
             t22[5].Rows[0][13].Text == "B: 50% / 90.9% / 9.1%", "Quality sheet: " + t22[5].Rows[0][13].Text);
+        // T24: sheet "Hiểu sai thường gặp" + tên hiểu sai cạnh phương án nhiễu ở sheet chất lượng
+        var t24 = ClassReportExport.Build(view, new ClassReportExportInfo("Lớp A", "LA-01", "Toán", "GV (gv)", end),
+            new ItemAnalysisView(1, null, null, end, 40, 2, new ItemAnalysisOptions(), false, [],
+                [new ItemAnalysisItemView(5, "Câu 5", false, null, null, 40, 0.5m, 0.35m, 0.65m, null, null, null, null, 11,
+                    [new ItemDistractorView(52, "B", 20, 50m, null, null, false, 3, "Nhầm dấu")], [], [], true)]),
+            new MisconceptionClassView(1, null, end, 3, [],
+            [
+                new MisconceptionItemView(1, "Nhầm dấu", "Đổi dấu khi chuyển vế", "Chương 1", false, 1, 3, 33.3m, 2,
+                    [new MisconceptionOptionView(1, "Câu 1", false, 12, "x = -2", 1)], [new MisconceptionStudentView(users[0], "Học viên A", "a", 2)]),
+                new MisconceptionItemView(2, "Cũ", null, null, true, 1, 3, 33.3m, 1, [], [])
+            ]));
+        Check(t24[5].Rows[0][13].Text == "B [hiểu sai: Nhầm dấu]: 50% / — / —" || t24[5].Rows[0][13].Text!.StartsWith("B [hiểu sai: Nhầm dấu]: 50%"),
+            "Quality sheet shows misconception: " + t24[5].Rows[0][13].Text);
+        Check(t24[6].Name == "Hiểu sai thường gặp" && t24[6].Rows.Count == 2, "Misconception sheet last, one row per misconception.");
+        Check(t24[6].Rows[0][0].Text == "Nhầm dấu" && t24[6].Rows[0][3].Number == 1 && t24[6].Rows[0][4].Number == 3 && t24[6].Rows[0][5].Number == 33.3m &&
+              t24[6].Rows[0][7].Text == "Câu #1 — x = -2: 1" && t24[6].Rows[0][8].Text == "Học viên A (a): 2", "Misconception row values.");
+        Check(t24[6].Rows[1][0].Text == "Cũ (đã ẩn/tạm ngừng)" && t24[6].Rows[1][1].Text == "—", "Hidden misconception labelled.");
         var r = sheets[0];
         Check(r.Headers.Count == 7 + 27 + 3 && r.Headers[^3] == "Điểm tổng (thang 10)" && r.Headers[7].StartsWith("L1 (kết thúc 20/11/2026)"),
             "Ranking headers: fixed + one per counted schedule (not the not-counted one).");
