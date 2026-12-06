@@ -14,7 +14,12 @@ public sealed record PracticeCheckResult(Guid QuestionId, IReadOnlyList<Guid> Se
     IReadOnlyList<Guid> CorrectAnswerIds, string? Explanation, string? Text = null, IReadOnlyList<string>? AcceptedAnswers = null,
     IReadOnlyList<AttemptItemDto>? Items = null, IReadOnlyList<AttemptItemDto>? CorrectItems = null,
     // T21: tỉ lệ điểm 0–1 của câu (chấm từng phần với câu nhiều mệnh đề / ghép cặp); IsCorrect = đúng hoàn toàn
-    decimal ScoreFraction = 0m);
+    decimal ScoreFraction = 0m,
+    // T24 (Q24-5 a): hiểu sai của phương án SAI đã chọn (chỉ sau khi chốt câu); controller gắn từ DB
+    IReadOnlyList<OptionMisconceptionHint>? Misconceptions = null);
+
+/// <summary>To-be T24: hiểu sai gắn với một phương án (Id phương án trong snapshot).</summary>
+public sealed record OptionMisconceptionHint(Guid OptionId, int Id, string Name, string? Description);
 
 /// <summary>
 /// To-be T6: chế độ "kiểm tra từng câu" — hàm thuần, không DB. Câu đã chốt giữ nguyên lựa chọn đến khi nộp;

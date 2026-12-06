@@ -28,7 +28,9 @@ public sealed class StudentAnalysisController : ControllerBase
 
     // To-be T22: ScoreFraction + FinishedAtUtc cho mức thành thạo (Beta, giảm trọng số dữ liệu cũ)
     private sealed record Row(int SubjectId, int? ChapterId, string TagIdsJson, bool IsCorrect, string SourceKind, string ClassificationSource,
-        decimal ScoreFraction, DateTime FinishedAtUtc);
+        decimal ScoreFraction, DateTime FinishedAtUtc, int SourceQuestionId, string SelectedAnswerIdsJson);
+
+    public const int MaxMisconceptions = 5;   // To-be T24 (Q24-7 a)
 
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] int? subjectId, [FromQuery] int days = 90, CancellationToken ct = default)
@@ -57,12 +59,13 @@ public sealed class StudentAnalysisController : ControllerBase
             _mastery.HalfLifeDays, _mastery.UncertainWidth };   // To-be T22
         if (selected == null || !subjectIds.Contains(selected.Value))
             return Ok(ApiResponse<object>.Ok(new { days, from = from, serverNow = now, subjects, subjectId = selected, thresholds,
-                totals = (object?)null, chapters = Array.Empty<object>(), tags = Array.Empty<object>() }));
+                totals = (object?)null, chapters = Array.Empty<object>(), tags = Array.Empty<object>(), misconceptions = Array.Empty<object>() }));
 
         // Review T11: vượt giới hạn thì giữ các câu gần nhất (thứ tự cố định)
         var rows = await eligible.Where(o => o.SubjectId == selected.Value)
             .OrderByDescending(o => o.FinishedAtUtc).ThenBy(o => o.SourceId).ThenBy(o => o.SnapshotQuestionId)
-            .Select(o => new Row(o.SubjectId, o.ChapterId, o.TagIdsJson, o.IsCorrect, o.SourceKind, o.ClassificationSource, o.ScoreFraction, o.FinishedAtUtc))
+            .Select(o => new Row(o.SubjectId, o.ChapterId, o.TagIdsJson, o.IsCorrect, o.SourceKind, o.ClassificationSource, o.ScoreFraction, o.FinishedAtUtc,
+                o.SourceQuestionId, o.SelectedAnswerIdsJson))
             .Take(MaxRows + 1).ToListAsync(ct);
         var truncated = rows.Count > MaxRows;
         if (truncated) rows = rows.Take(MaxRows).ToList();
@@ -99,6 +102,24 @@ public sealed class StudentAnalysisController : ControllerBase
             .Select(x => new { tagId = x.Id, name = x.Info?.Name ?? $"#{x.Id}", hidden = x.Info == null || x.Info.Status != 1,
                 stats = Group(x.Items) }).ToList();
         var unchaptered = rows.Where(r => r.ChapterId == null).ToList();
+
+        // To-be T24 (Q24-7 a): hiểu sai gặp nhiều nhất (đang hoạt động, của môn) — cùng tập câu đủ điều kiện như trên
+        var links = await _db.AnswerMisconceptions.AsNoTracking()
+            .Where(l => l.Misconception.SubjectId == selected.Value && l.Misconception.Status == 1 && !l.Answer.IsCorrect)
+            .Select(l => new MisconceptionLink(l.AnswerId, l.Answer.QuestionId, l.MisconceptionId)).ToListAsync(ct);
+        var top = links.Count == 0 ? []
+            : MisconceptionReport.Build(rows.Select(r => new MisconceptionAnswerRow(userId, r.SourceQuestionId,
+                JsonSerializer.Deserialize<int[]>(r.SelectedAnswerIdsJson) ?? [])), links).Take(MaxMisconceptions).ToList();
+        var topIds = top.Select(x => x.MisconceptionId).ToList();
+        var topInfo = await _db.Misconceptions.AsNoTracking().Where(x => topIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.Name, x.Description, ChapterName = _db.Chapters.Where(c => c.Id == x.ChapterId).Select(c => c.Name).FirstOrDefault() })
+            .ToDictionaryAsync(x => x.Id, ct);
+        var misconceptions = top.Where(x => topInfo.ContainsKey(x.MisconceptionId)).Select(x => new
+        {
+            id = x.MisconceptionId, name = topInfo[x.MisconceptionId].Name, description = topInfo[x.MisconceptionId].Description,
+            chapterName = topInfo[x.MisconceptionId].ChapterName, count = x.Picks, questionCount = x.QuestionIds.Count
+        }).ToList();
+
         return Ok(ApiResponse<object>.Ok(new
         {
             days, from = from, serverNow = now, subjects, subjectId = selected, thresholds, truncated,
@@ -110,7 +131,7 @@ public sealed class StudentAnalysisController : ControllerBase
             },
             currentClassificationCount = rows.Count(r => r.ClassificationSource == "current"),
             unchaptered = Group(unchaptered),
-            chapters, tags
+            chapters, tags, misconceptions
         }));
     }
 }

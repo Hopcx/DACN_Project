@@ -140,7 +140,7 @@ SELECT CONCAT(@s,'|',@e,'|',@class);
     if ($r.disposition -notmatch "bao-cao-lop-T13-$tag-\d{8}-\d{4}\.xlsx") { throw "file name: $($r.disposition)" }
     Expect ([int](Sql "SELECT COUNT(*) FROM dbo.Logs WHERE Action=N'class.report.export' AND EntityId=N'$class' AND ActorUserId='$teacherA' AND EntityType=N'Class';")) ($before + 1) 'audit row'
     $book = ReadBook $r.bytes
-    Expect ($book.names -join '|') 'Xếp hạng lớp|Theo chương|Câu hay sai|Thông tin|Theo tag|Chất lượng câu hỏi' 'sheet names (T22: +2 sheet cuối)'
+    Expect ($book.names -join '|') 'Xếp hạng lớp|Theo chương|Câu hay sai|Thông tin|Theo tag|Chất lượng câu hỏi|Hiểu sai thường gặp' 'sheet names (T22: +2 sheet cuối; T24: +1)'
     if ($book.all -match '<f>|<f ' -or $book.all -match [regex]::Escape("OK-$tag")) { throw 'Workbook has a formula or the correct answer' }
     $rk = $book.sheets[0]
     if (-not $rk['AH1'].v.StartsWith('L27 (kết thúc ')) { throw "AH1 header: $($rk['AH1'].v)" }   # 7 cột cố định + 27 lịch → H..AH

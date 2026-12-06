@@ -18,6 +18,7 @@ public static class ClassReportExport
     public const string InfoSheet = "Thông tin";
     public const string TagSheet = "Theo tag";            // To-be T22
     public const string QualitySheet = "Chất lượng câu hỏi"; // To-be T22
+    public const string MisconceptionSheet = "Hiểu sai thường gặp"; // To-be T24
 
     public static string Vietnam(DateTime utc, string format = "dd/MM/yyyy HH:mm") =>
         DateTime.SpecifyKind(utc, DateTimeKind.Utc).Add(VietnamOffset).ToString(format, CultureInfo.InvariantCulture);
@@ -28,7 +29,8 @@ public static class ClassReportExport
         return $"bao-cao-lop-{(safe.Length == 0 ? "lop" : safe)}-{Vietnam(exportedAtUtc, "yyyyMMdd-HHmm")}.xlsx";
     }
 
-    public static IReadOnlyList<XlsxSheet> Build(ClassReportView report, ClassReportExportInfo info, ItemAnalysisView? items = null)
+    public static IReadOnlyList<XlsxSheet> Build(ClassReportView report, ClassReportExportInfo info, ItemAnalysisView? items = null,
+        MisconceptionClassView? misconceptions = null)
     {
         var data = report.Ranking;
         var counted = data.Schedules.Where(s => s.Counted).ToList();
@@ -130,9 +132,20 @@ public static class ClassReportExport
                     XlsxCell.Num(x.Discrimination), XlsxCell.Num(x.IndexD), XlsxCell.Num(x.KeyUpperRate), XlsxCell.Num(x.KeyLowerRate),
                     XlsxCell.Str(string.Join("; ", x.Flags.Select(FlagLabel))),
                     XlsxCell.Str(x.Distractors.Count > 0
-                        ? string.Join("; ", x.Distractors.Select(d => $"{d.Content}: {Pct(d.Rate)} / {Pct(d.UpperRate)} / {Pct(d.LowerRate)}"))
+                        ? string.Join("; ", x.Distractors.Select(d => $"{d.Content}{(d.MisconceptionName == null ? "" : $" [hiểu sai: {d.MisconceptionName}]")}: " +
+                            $"{Pct(d.Rate)} / {Pct(d.UpperRate)} / {Pct(d.LowerRate)}"))
                         : string.Join("; ", x.WrongTexts.Select(w => $"“{w.Text}”: {Pct(w.Rate)}")))
                 }).ToList(), [9, 60, 24, 12, 9, 10, 12, 12, 12, 10, 14, 14, 40, 80]),
+            // To-be T24 (Q24-4 a): hiểu sai thường gặp — đặt cuối, giữ thứ tự các sheet cũ
+            new XlsxSheet(MisconceptionSheet, ["Hiểu sai", "Chương", "Mô tả / cách sửa", "Số học viên mắc", "Học viên có làm câu liên quan",
+                    "Tỉ lệ (%)", "Số lượt chọn", "Câu / phương án liên quan", "Học viên mắc"],
+                (misconceptions?.Items ?? []).Select(x => (IReadOnlyList<XlsxCell>)new[]
+                {
+                    XlsxCell.Str(x.Hidden ? $"{x.Name} (đã ẩn/tạm ngừng)" : x.Name), XlsxCell.Str(x.ChapterName ?? "—"), XlsxCell.Str(x.Description ?? ""),
+                    XlsxCell.Num(x.StudentCount), XlsxCell.Num(x.ExposedStudents), XlsxCell.Num(x.Rate), XlsxCell.Num(x.Picks),
+                    XlsxCell.Str(string.Join("; ", x.Options.Select(o => $"Câu #{o.QuestionId} — {o.AnswerContent}: {o.Picks}"))),
+                    XlsxCell.Str(string.Join("; ", x.Students.Select(s => $"{s.FullName} ({s.UserName}): {s.Picks}")))
+                }).ToList(), [36, 24, 50, 14, 18, 10, 12, 80, 80]),
         ];
     }
 
