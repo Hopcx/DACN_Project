@@ -23,14 +23,18 @@ public static class PracticeSnapshotFactory
     public const int MinDurationMinutes = 5;
     public const int MaxDurationMinutes = 180;
     public const int MaxOpenMocks = 1;
+    // To-be T23 (Q23-6 a): phiên ôn tập — tạo từ thẻ đến hạn (không qua Normalize), luôn kiểm từng câu, dùng chung giới hạn 3 phiên với luyện tập
+    public const string KindReview = "review";
+    public const int ReviewCards = 20;
 
     public sealed record Criteria(int SubjectId, IReadOnlyList<int> ChapterIds, IReadOnlyList<int> QuestionLevelIds,
-        IReadOnlyList<int> TagIds, int QuestionCount, string RevealMode, string Kind = KindPractice, int? DurationMinutes = null);
+        IReadOnlyList<int> TagIds, int QuestionCount, string RevealMode, string Kind = KindPractice, int? DurationMinutes = null,
+        bool Cbm = false);   // To-be T23 (Q23-8 a): chấm theo độ chắc chắn
 
     /// <summary>Chuẩn hóa và kiểm tiêu chí; trả lỗi tiếng Việt hoặc null. Danh sách được bỏ trùng và sắp tăng.</summary>
     public static (Criteria? Value, string? Error) Normalize(int subjectId, IEnumerable<int>? chapterIds,
         IEnumerable<int>? questionLevelIds, IEnumerable<int>? tagIds, int questionCount, string? revealMode,
-        string? kind = null, int? durationMinutes = null)
+        string? kind = null, int? durationMinutes = null, bool cbm = false)
     {
         var sessionKind = (kind ?? KindPractice).Trim().ToLowerInvariant();
         if (sessionKind is not (KindPractice or KindMock)) return (null, "Loại phiên chỉ nhận 'practice' hoặc 'mock'.");
@@ -42,6 +46,7 @@ public static class PracticeSnapshotFactory
         if (sessionKind == KindMock)
         {
             if (mode != "end") return (null, "Thi thử chỉ hiện đáp án sau khi nộp bài.");
+            if (cbm) return (null, "Thi thử không dùng chấm theo độ chắc chắn.");
             if (durationMinutes is not (>= MinDurationMinutes and <= MaxDurationMinutes))
                 return (null, $"Thời lượng thi thử phải từ {MinDurationMinutes} đến {MaxDurationMinutes} phút.");
         }
@@ -54,7 +59,15 @@ public static class PracticeSnapshotFactory
             if (ids.Length > MaxFilterIds) return (null, $"Mỗi bộ lọc tối đa {MaxFilterIds} mục.");
             lists.Add(Array.AsReadOnly(ids));
         }
-        return (new Criteria(subjectId, lists[0], lists[1], lists[2], questionCount, mode, sessionKind, durationMinutes), null);
+        return (new Criteria(subjectId, lists[0], lists[1], lists[2], questionCount, mode, sessionKind, durationMinutes, cbm), null);
+    }
+
+    /// <summary>To-be T23: phiên có bật CBM (cờ "cbm" trong CriteriaJson).</summary>
+    public static bool IsCbm(string criteriaJson)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(criteriaJson);
+        return doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+            doc.RootElement.TryGetProperty("cbm", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.True;
     }
 
     /// <summary>Câu dùng được cho luyện tập: cùng môn, hoạt động, loại 1–3, tập đáp án hợp lệ.</summary>

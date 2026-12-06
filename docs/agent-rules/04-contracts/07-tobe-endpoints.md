@@ -154,20 +154,29 @@ Bổ sung cho `04-current-endpoints.md`. Mọi route có prefix `/web` và trả
 - `GET /web/student/practice/options` — Student. Trả các môn của lớp đã duyệt.
   - `questionCount` của môn, chương, mức độ, tag được đếm theo đơn vị (đoạn chỉ tính khi đủ câu con).
   - `hasGroups` cho biết môn có đoạn dùng chung.
-- `POST /web/student/practice` — Student. Body `{ subjectId, questionCount 1–50, chapterIds?, questionLevelIds?, tagIds?, revealMode: end|perQuestion, kind: practice|mock, durationMinutes? }`.
+- `POST /web/student/practice` — Student. Body `{ subjectId, questionCount 1–50, chapterIds?, questionLevelIds?, tagIds?, revealMode: end|perQuestion, kind: practice|mock, durationMinutes? }`. T23: thêm `cbm` (bool, mặc định false; Thi thử không nhận). Phiên có `cbmScore` (điểm LAPT) ở trạng thái, kết quả nộp, lịch sử và xem lại; câu xem lại có `confidence`.
   - Thi thử: bắt buộc `durationMinutes` 5–180, chỉ có `revealMode = end`.
   - Số câu thực tế có thể vượt yêu cầu để không cắt đoạn, tối đa 59.
   - Mã lỗi: `PRACTICE_NOT_ENOUGH_QUESTIONS` (409, kèm `available`), `QUESTION_GROUPS_CHANGED` (409), giới hạn số phiên đang mở (409).
 - `GET /web/student/practice/mine` — Student. Phân trang `page`/`pageSize`; mỗi phiên có `state` (`expired` = thi thử quá hạn chưa chốt), `checkedCount` và `durationSeconds`: đã nộp = nộp − tạo; `expired` = hạn − tạo (đúng thời lượng được cấp, T19); đang làm = null.
 - `GET /web/student/practice/{id:guid}` — Student, chỉ chủ phiên. Trả `questions`, `groups`, `answers` và `checked`.
 - `PUT /web/student/practice/{id:guid}/answers` — Student. Câu đã chốt bị đổi → `PRACTICE_QUESTION_LOCKED`.
-- `POST /web/student/practice/{id:guid}/questions/{questionId:guid}/check` — Student. T21: kết quả có `scoreFraction`. Chỉ cho `perQuestion`, nếu không → `PRACTICE_CHECK_NOT_ALLOWED`.
+- `POST /web/student/practice/{id:guid}/questions/{questionId:guid}/check` — Student. T21: kết quả có `scoreFraction`. Chỉ cho `perQuestion`, nếu không → `PRACTICE_CHECK_NOT_ALLOWED`. T23: phiên CBM phải gửi `confidence` 1–3, thiếu → 400 `CBM_CONFIDENCE_REQUIRED`.
   - Body `{ revision, selectedAnswerIds?, text?, items? }`; trống → `INVALID_SELECTION`.
   - Kết quả có `isCorrect`, `correctAnswerIds`, `acceptedAnswers`, `correctItems` và `explanation`.
 - `POST /web/student/practice/{id:guid}/finish` — Student.
 - `GET /web/student/practice/{id:guid}/review` — Student. Chỉ khi phiên đã nộp. T21: mỗi câu có `scoreFraction`, `timeMs`; phiên có `score`.
 - `POST /web/student/practice/{id:guid}/retry` — Student. Chụp lại cùng các câu gốc từ ngân hàng hiện tại; giữ đoạn khi còn đủ câu con.
 - `DELETE /web/student/practice/{id:guid}` — Student. Bỏ phiên đang làm và xóa `MediaReferences` của phiên.
+- `POST /web/student/practice/review` — Student. T23: phiên ôn tập (Kind `review`, luôn `perQuestion`, không giới hạn giờ) của một môn. Body `{ subjectId, ahead?, cbm? }`. Lấy thẻ đến hạn (hạn ≤ hết hôm nay giờ VN; câu trong sổ trước, rồi hạn sớm nhất) — `ahead` = thẻ chưa đến hạn, hạn gần nhất — tới 20 thẻ; câu thuộc đoạn dùng chung kéo cả đoạn (≤ 59 câu). Dùng chung giới hạn 3 phiên với luyện tập. Không có thẻ → 409 `REVIEW_NOTHING_DUE` / `REVIEW_NOTHING_AHEAD`.
+- Mọi phiên luyện tập/thi thử/ôn tập đã chốt được áp vào thẻ ôn (T23): câu có thẻ → một lần ôn FSRS-6; câu sai/đúng một phần chưa có thẻ → tạo thẻ và vào sổ lỗi sai. Outcome của phiên ôn có `SourceKind` = `review` (tính vào phân tích học viên, `bySource.review`).
+- `GET /web/student/review/overview` — Student. T23: theo môn được luyện: `dueCount`, `dueNotebookCount`, `aheadCount`, `notebookCount`, `cardCount`, `nextExamAtUtc` (lịch thi sắp tới gần nhất), `forecast` (7 số: hôm nay rồi 6 ngày tới, giờ VN). Số đến hạn/ôn trước/dự báo chỉ đếm thẻ chọn được vào phiên ôn (câu thuộc đoạn: đoạn hoạt động, không có câu con đang ẩn) — cùng tiêu chí với `POST practice/review`. Mỗi lần đọc áp tối đa 50 nguồn, phần còn lại áp ở lần sau. Trước đó áp các nguồn chưa áp: lượt thi đã được xem lại và lịch sử 90 ngày.
+- `GET /web/student/review/notebook` — Student. T23: câu đang trong sổ lỗi sai. Lọc `subjectId`, `chapterId`, `reason` (mã lý do hoặc `none`), `source` (`exam` | `practice`), phân trang `page`/`pageSize` ≤ 50. Mỗi dòng: nội dung, chương, `origin` (`wrong`|`manual`), `reasonCode`, `note`, `wrongCount`, `lastWrongAtUtc`, `lastWrongSourceKind`, `correctStreak`, `dueAtUtc`. Kèm `chapters` (bộ lọc), `reasons` và `serverNow`. `source=practice` = lần sai gần nhất ở luyện tập/thi thử/ôn tập (câu tự thêm chưa sai lại không thuộc nguồn nào). Kết quả bài thi đến muộn (thẻ đã ôn sau lúc thi) không đổi FSRS nhưng câu sai vẫn vào sổ. Rời sổ khi đúng hoàn toàn ở 2 ngày lịch khác nhau (giờ VN). Thẻ đã tạo từ lượt thi sau đó bị hủy vẫn được giữ.
+- `GET /web/student/review/notebook/{questionId:int}` — Student. T23: nội dung, đáp án đúng và lời giải theo ngân hàng hiện tại của câu đã có thẻ của chính học viên (câu ẩn/xóa → 404 `NOTEBOOK_ITEM_NOT_FOUND`), kèm trạng thái thẻ.
+- `PUT /web/student/review/notebook/{questionId:int}` — Student. T23: body `{ reasonCode?, note? }` (lý do: `notLearned`, `misconception`, `misread`, `calculation`, `guess`; ghi chú ≤ 200 ký tự).
+- `DELETE /web/student/review/notebook/{questionId:int}` — Student. T23: bỏ câu khỏi sổ; thẻ vẫn còn để ôn.
+- `POST /web/student/review/notebook` — Student. T23: "Thêm vào sổ" từ trang xem lại. Body `{ sourceKind: exam|practice, sourceId, questionId }` (Guid câu trong snapshot). Lượt thi phải đã được xem lại (không hủy, được xem kết quả, lịch đã kết thúc, còn là thành viên lớp); phiên luyện tập phải đã chốt. Nguồn không hợp lệ → 404 `NOTEBOOK_SOURCE_NOT_FOUND`; câu đã ẩn/môn không còn được luyện → 409 `NOTEBOOK_QUESTION_UNAVAILABLE`.
+- Quy tắc T23: đánh giá tự động sai → Again, đúng một phần → Hard, đúng → Good (chậm > 1,5 × trung vị của câu khi có ≥ 10 lượt có thời gian, hoặc CBM "không chắc" → Hard; CBM "rất chắc" và không chậm → Easy). FSRS-6 theo ngày, mức ghi nhớ 0,9, khoảng 1–180 ngày, hạn ôn ≤ ngày thi gần nhất − 1 ngày (trừ khi ngày thi còn &lt; 2 ngày). Rời sổ khi đúng hoàn toàn 2 lần liên tiếp cách nhau ≥ 1 ngày.
 
 ## Lớp, xếp hạng, phân tích, báo cáo (T10–T13)
 - `GET /web/student/classes` — Student.

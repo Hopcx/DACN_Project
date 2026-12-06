@@ -23,7 +23,10 @@ public sealed record AttemptAnswerDto(Guid QuestionId, IReadOnlyList<Guid> Selec
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<AttemptItemDto>? Items = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    int? TimeMs = null);
+    int? TimeMs = null,
+    // To-be T23 (Q23-8): độ chắc chắn 1–3 khi phiên bật CBM; bài thi và phiên không bật CBM luôn bỏ qua (server xóa)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? Confidence = null);
 // OptionId = vế trái (loại 5) hoặc mệnh đề (loại 6); MatchId = vế phải đã chọn (loại 5); Value = Đúng/Sai (loại 6).
 public sealed record AttemptItemDto(Guid OptionId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? MatchId = null,

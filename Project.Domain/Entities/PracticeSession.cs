@@ -23,6 +23,8 @@ public class PracticeSession
     public int? CorrectCount { get; set; }
     // To-be T21 (QT21-6): tổng tỉ lệ điểm (chấm từng phần) của phiên đã chốt; CorrectCount = số câu đúng hoàn toàn
     public decimal? Score { get; set; }
+    // To-be T23 (Q23-8): điểm CBM (LAPT) của phiên bật "chấm theo độ chắc chắn"; null = không bật
+    public decimal? CbmScore { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? FinishedAtUtc { get; set; }
     public DateTime? DeadlineUtc { get; set; }

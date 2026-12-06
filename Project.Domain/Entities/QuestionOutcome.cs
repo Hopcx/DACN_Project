@@ -22,6 +22,8 @@ public class QuestionOutcome
     public decimal ScoreFraction { get; set; }
     // To-be T21 (QT21-5): thời gian câu hiện trên màn hình (ms, client báo, server kẹp); NULL = không có số liệu
     public int? TimeOnQuestionMs { get; set; }
+    // To-be T23 (Q23-8): độ chắc chắn 1–3 (CBM); NULL = không bật CBM hoặc không chọn
+    public byte? Confidence { get; set; }
     public bool IsAnswered { get; set; }
     public string SelectedAnswerIdsJson { get; set; } = "[]";
     // To-be T16 (QT16-4): bài làm câu điền ngắn đã chuẩn hóa (≤ 200 ký tự); loại khác NULL

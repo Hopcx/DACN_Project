@@ -54,7 +54,7 @@ public sealed class QuestionOutcomeBackfillService : BackgroundService
                 .OrderBy(a => a.Submission!.SubmittedAtUtc).ThenBy(a => a.Id).Select(a => a.Id).Take(BatchSize).ToListAsync(cancellationToken);
             practices = await db.PracticeSessions.AsNoTracking()
                 .Where(p => p.State == "finished" && p.FinishedAtUtc != null && !failed.Contains(p.Id) &&
-                    !db.QuestionOutcomes.Any(o => (o.SourceKind == "practice" || o.SourceKind == "mock") && o.SourceId == p.Id))
+                    !db.QuestionOutcomes.Any(o => (o.SourceKind == "practice" || o.SourceKind == "mock" || o.SourceKind == "review") && o.SourceId == p.Id))
                 .OrderBy(p => p.FinishedAtUtc).ThenBy(p => p.Id).Select(p => p.Id).Take(BatchSize).ToListAsync(cancellationToken);
         }
         var done = 0;

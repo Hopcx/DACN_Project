@@ -56,20 +56,22 @@ public static class PracticeCheck
     /// </summary>
     public static (IReadOnlyList<AttemptAnswerDto> Draft, IReadOnlyList<Guid> Checked) Apply(AttemptSnapshot snapshot,
         IReadOnlyList<AttemptAnswerDto> draft, IReadOnlyList<Guid> checkedIds, Guid questionId, IReadOnlyList<Guid>? selected,
-        string? text = null, IReadOnlyList<AttemptItemDto>? items = null)
+        string? text = null, IReadOnlyList<AttemptItemDto>? items = null, int? confidence = null, bool cbm = false)
     {
         var question = snapshot.Questions.FirstOrDefault(x => x.Id == questionId) ?? throw new ArgumentException("Câu hỏi không thuộc phiên.");
         if (checkedIds.Contains(questionId)) throw new ArgumentException("Câu hỏi đã được kiểm tra.");
         // T21: giữ thời gian làm câu đã lưu của chính câu này
         var answer = new AttemptAnswerDto(questionId, selected ?? Array.Empty<Guid>(), text, items,
-            draft.FirstOrDefault(x => x.QuestionId == questionId)?.TimeMs);
+            draft.FirstOrDefault(x => x.QuestionId == questionId)?.TimeMs, cbm ? confidence : null);
+        // To-be T23 (Q23-8 a): phiên CBM phải chọn độ chắc chắn trước khi kiểm tra
+        if (cbm && confidence is not (>= 1 and <= 3)) throw new ArgumentException("Hãy chọn độ chắc chắn trước khi kiểm tra.");
         if (!AnswerGrading.IsAnswered(question, answer))
             throw new ArgumentException(AnswerGrading.IsShortAnswer(question) ? "Hãy nhập câu trả lời trước khi kiểm tra." : "Hãy chọn đáp án trước khi kiểm tra.");
         // T21: câu chưa trả lời nhưng đã có thời gian làm câu vẫn được giữ trong nháp
         var next = draft.Where(x => x.QuestionId != questionId &&
             (x.SelectedAnswerIds.Count > 0 || !string.IsNullOrWhiteSpace(x.Text) || x.Items is { Count: > 0 } || x.TimeMs != null)).ToList();
         next.Add(answer);
-        var validated = AttemptSnapshotFactory.ValidateDraft(snapshot, next);
+        var validated = AttemptSnapshotFactory.ValidateDraft(snapshot, next, cbm);
         return (validated, Array.AsReadOnly(checkedIds.Append(questionId).ToArray()));
     }
 
@@ -78,9 +80,9 @@ public static class PracticeCheck
     /// payload gửi lựa chọn khác → PracticeQuestionLockedException. Lỗi lựa chọn khác → ArgumentException.
     /// </summary>
     public static IReadOnlyList<AttemptAnswerDto> Merge(AttemptSnapshot snapshot, IReadOnlyList<AttemptAnswerDto> current,
-        IReadOnlyCollection<Guid> checkedIds, IReadOnlyList<AttemptAnswerDto>? incoming)
+        IReadOnlyCollection<Guid> checkedIds, IReadOnlyList<AttemptAnswerDto>? incoming, bool cbm = false)
     {
-        var validated = AttemptSnapshotFactory.ValidateDraft(snapshot, incoming);
+        var validated = AttemptSnapshotFactory.ValidateDraft(snapshot, incoming, cbm);
         if (checkedIds.Count == 0) return validated;
         var locked = current.Where(x => checkedIds.Contains(x.QuestionId)).ToDictionary(x => x.QuestionId);
         var canonical = validated.ToDictionary(x => x.QuestionId);
