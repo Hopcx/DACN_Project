@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Project.Application.Services;
 using Project.Domain.Entities;
@@ -53,6 +54,17 @@ public static class ReviewCardWriter
             byQuestion.TryAdd(local.SourceQuestionId, local);
         var medians = await MediansAsync(db, ids, ct);
         var examAt = await NextExamAsync(db, userId, subjectId, nowUtc, ct);
+        // To-be T24 (Q24-6 a): hiểu sai (đang hoạt động) của phương án đã chọn ở các câu sai
+        var selectedOf = outcomes.Where(x => x.ScoreFraction < 1)
+            .GroupBy(x => x.SourceQuestionId).ToDictionary(g => g.Key, g => JsonSerializer.Deserialize<int[]>(g.First().SelectedAnswerIdsJson) ?? []);
+        var pickedIds = selectedOf.Values.SelectMany(x => x).Distinct().ToList();
+        var linkRows = pickedIds.Count == 0 ? []
+            : await db.AnswerMisconceptions.AsNoTracking().Where(x => pickedIds.Contains(x.AnswerId) && x.Misconception.Status == 1 && !x.Answer.IsCorrect &&
+                    ids.Contains(x.Answer.QuestionId))
+                .Select(x => new { x.AnswerId, x.MisconceptionId, x.Answer.QuestionId }).ToListAsync(ct);
+        // Phương án phải thuộc đúng câu của outcome
+        var misconceptionOf = linkRows.Where(x => selectedOf.TryGetValue(x.QuestionId, out var s) && s.Contains(x.AnswerId))
+            .ToDictionary(x => x.AnswerId, x => x.MisconceptionId);
 
         foreach (var outcome in outcomes.GroupBy(x => x.SourceQuestionId).Select(g => g.First()).OrderBy(x => x.SourceQuestionId))
         {
@@ -73,10 +85,13 @@ public static class ReviewCardWriter
                 // Review T23: đến muộn → bỏ FSRS nhưng câu sai vẫn vào sổ
                 FromNotebook(card, ReviewRules.ApplyLate(ToNotebook(card), outcome.ScoreFraction, outcome.Confidence, kind, finishedAt));
                 card.UpdatedAtUtc = nowUtc;
-                continue;
             }
-            Review(card, outcome.ScoreFraction, outcome.Confidence, outcome.TimeOnQuestionMs,
-                medians.GetValueOrDefault(outcome.SourceQuestionId), kind, finishedAt, examAt, nowUtc);
+            else
+                Review(card, outcome.ScoreFraction, outcome.Confidence, outcome.TimeOnQuestionMs,
+                    medians.GetValueOrDefault(outcome.SourceQuestionId), kind, finishedAt, examAt, nowUtc);
+            // To-be T24: lần sai này là lần sai gần nhất của thẻ → nhớ hiểu sai của phương án đã chọn (không có thì xóa)
+            if (outcome.ScoreFraction < 1 && card.LastWrongAtUtc is { } lastWrong && DateTime.SpecifyKind(lastWrong, DateTimeKind.Utc) == finishedAt)
+                card.LastMisconceptionId = MisconceptionReport.FirstPicked(selectedOf.GetValueOrDefault(outcome.SourceQuestionId) ?? [], misconceptionOf);
         }
         db.ReviewCardSources.Add(new ReviewCardSource { UserId = userId, SourceKind = kind, SourceId = sourceId, AppliedAtUtc = nowUtc });
         return true;

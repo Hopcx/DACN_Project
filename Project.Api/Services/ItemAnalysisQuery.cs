@@ -7,7 +7,9 @@ using Project.Infrastructure.Persistence;
 namespace Project.Api.Services;
 
 // To-be T22 (Q22-3/4): model trả về của phân tích chất lượng câu hỏi — dùng chung cho JSON và Excel. Không chứa đáp án đúng.
-public sealed record ItemDistractorView(int AnswerId, string Content, int Count, decimal Rate, decimal? UpperRate, decimal? LowerRate, bool Ineffective);
+// To-be T24 (Q24-4 a): tên hiểu sai gắn với phương án (theo liên kết HIỆN TẠI, gắn sau cache nên sửa liên kết thấy ngay)
+public sealed record ItemDistractorView(int AnswerId, string Content, int Count, decimal Rate, decimal? UpperRate, decimal? LowerRate, bool Ineffective,
+    int? MisconceptionId = null, string? MisconceptionName = null);
 
 public sealed record ItemAnalysisItemView(int QuestionId, string Content, bool Hidden, string? ChapterName, string? Level, int Answers,
     decimal P, decimal PLow, decimal PHigh, decimal? Discrimination, decimal? IndexD, decimal? KeyUpperRate, decimal? KeyLowerRate,
@@ -59,7 +61,7 @@ public sealed class ItemAnalysisQuery
         ClassRankingData? ranking = null, bool useCache = true)
     {
         var key = $"item-analysis:class:{classId}:{scheduleId?.ToString() ?? "all"}";
-        if (useCache && _options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return new(cached, null);
+        if (useCache && _options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return new(await WithMisconceptionsAsync(cached!, ct), null);
         var data = ranking ?? await _ranking.LoadAsync(classId, ct);
         if (data == null) return new(null, "CLASS_TOO_LARGE");
         var schedules = data.Schedules.Where(s => s.Counted)
@@ -69,7 +71,27 @@ public sealed class ItemAnalysisQuery
         var attempts = data.ChosenAttempts.Where(x => scheduleId == null || x.Key.ScheduleId == scheduleId).Select(x => x.Value).Distinct().ToList();
         var view = await BuildAsync(attempts, classId, scheduleId, null, schedules, ct);
         if (_options.CacheSeconds > 0) _cache.Set(key, view, TimeSpan.FromSeconds(_options.CacheSeconds));
-        return new(view, null);
+        return new(await WithMisconceptionsAsync(view, ct), null);
+    }
+
+    /// <summary>To-be T24: gắn tên hiểu sai (mọi trạng thái, tên ẩn thêm hậu tố) vào phương án nhiễu theo liên kết hiện tại.</summary>
+    private async Task<ItemAnalysisView> WithMisconceptionsAsync(ItemAnalysisView view, CancellationToken ct)
+    {
+        var answerIds = view.Items.SelectMany(x => x.Distractors.Select(d => d.AnswerId)).Distinct().ToList();
+        if (answerIds.Count == 0) return view;
+        var links = await _db.AnswerMisconceptions.AsNoTracking().Where(x => answerIds.Contains(x.AnswerId))
+            .Select(x => new { x.AnswerId, x.MisconceptionId, x.Misconception.Name, x.Misconception.Status })
+            .ToDictionaryAsync(x => x.AnswerId, ct);
+        if (links.Count == 0) return view;
+        return view with
+        {
+            Items = view.Items.Select(item => item with
+            {
+                Distractors = item.Distractors.Select(d => links.TryGetValue(d.AnswerId, out var l)
+                    ? d with { MisconceptionId = l.MisconceptionId, MisconceptionName = l.Status == 1 ? l.Name : $"{l.Name} (đã ẩn/tạm ngừng)" }
+                    : d with { MisconceptionId = null, MisconceptionName = null }).ToList()
+            }).ToList()
+        };
     }
 
     /// <returns>null khi câu không tồn tại.</returns>
@@ -77,7 +99,7 @@ public sealed class ItemAnalysisQuery
     {
         if (!await _db.Questions.AsNoTracking().AnyAsync(q => q.Id == questionId, ct)) return null;
         var key = $"item-analysis:question:{questionId}";
-        if (_options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return cached;
+        if (_options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return await WithMisconceptionsAsync(cached!, ct);
         var attempts = await _db.QuestionOutcomes.AsNoTracking()
             .Where(o => o.SourceKind == "exam" && o.SourceQuestionId == questionId &&
                 _db.ExamAttempts.Any(a => a.Id == o.SourceId && a.Submission != null && a.Submission.VoidedAtUtc == null))
@@ -85,7 +107,7 @@ public sealed class ItemAnalysisQuery
             .OrderByDescending(x => x.Finished).ThenBy(x => x.Id).Take(MaxAttemptsPerQuestion).Select(x => x.Id).ToListAsync(ct);
         var view = await BuildAsync(attempts, null, null, questionId, [], ct);
         if (_options.CacheSeconds > 0) _cache.Set(key, view, TimeSpan.FromSeconds(_options.CacheSeconds));
-        return view;
+        return await WithMisconceptionsAsync(view, ct);
     }
 
     private async Task<ItemAnalysisView> BuildAsync(List<Guid> attempts, int? classId, int? scheduleId, int? questionId,

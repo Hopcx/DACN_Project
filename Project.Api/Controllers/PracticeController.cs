@@ -18,6 +18,8 @@ public sealed record CreatePracticeRequest(int SubjectId, List<int>? ChapterIds,
     List<int>? TagIds, int QuestionCount, string? RevealMode, string? Kind = null, int? DurationMinutes = null, bool Cbm = false);   // T23: Cbm
 // To-be T23 (Q23-6 a): phiên ôn tập theo môn — Ahead = "Ôn trước" (thẻ chưa đến hạn, hạn gần nhất); Cbm = chấm theo độ chắc chắn
 public sealed record CreateReviewSessionRequest(int SubjectId, bool Ahead = false, bool Cbm = false);
+// To-be T24 (Q24-7 a): "Luyện các câu này" — phiên luyện tập từ các câu có phương án gắn một hiểu sai
+public sealed record CreateMisconceptionPracticeRequest(int SubjectId, int MisconceptionId);
 public sealed record PracticeSaveRequest(int Revision, IReadOnlyList<AttemptAnswerDto>? Answers);
 public sealed record PracticeFinishRequest(int Revision);
 // To-be T16: Text = bài làm câu điền ngắn (loại 4)
@@ -159,9 +161,26 @@ public class PracticeController : ControllerBase
             questions = AttemptSnapshotFactory.ForStudent(snapshot, MediaUrlFactory.For(_media, row.UserId)), answers = draft,
             // To-be T18: đoạn dùng chung (chữ + media URL ký cho chủ phiên)
             groups = AttemptSnapshotFactory.GroupsForStudent(snapshot, MediaUrlFactory.For(_media, row.UserId)),
-            // To-be T6: chỉ câu đã chốt mới có đáp án đúng + lời giải
-            @checked = PracticeCheck.Results(snapshot, draft, Checked(row))
+            // To-be T6: chỉ câu đã chốt mới có đáp án đúng + lời giải; T24: kèm hiểu sai của phương án sai đã chọn
+            @checked = await WithHintsAsync(snapshot, PracticeCheck.Results(snapshot, draft, Checked(row)))
         };
+    }
+
+    /// <summary>To-be T24 (Q24-5 a): gắn hiểu sai (đang hoạt động) của phương án SAI đã chọn vào kết quả câu ĐÃ CHỐT.</summary>
+    private async Task<IReadOnlyList<PracticeCheckResult>> WithHintsAsync(AttemptSnapshot snapshot, IReadOnlyList<PracticeCheckResult> results)
+    {
+        var byId = snapshot.Questions.ToDictionary(x => x.Id);
+        var hints = await MisconceptionHints.ForAnswersAsync(_db, results.Where(r => byId.ContainsKey(r.QuestionId))
+            .SelectMany(r => MisconceptionHints.SelectedWrong(byId[r.QuestionId], r.SelectedAnswerIds)));
+        if (hints.Count == 0) return results;
+        return results.Select(r =>
+        {
+            if (!byId.TryGetValue(r.QuestionId, out var question)) return r;
+            var selected = r.SelectedAnswerIds.ToHashSet();
+            var list = question.Options.Select(o => (Option: o, Hint: MisconceptionHints.For(question, o, selected, hints)))
+                .Where(x => x.Hint != null).Select(x => new OptionMisconceptionHint(x.Option.Id, x.Hint!.Id, x.Hint.Name, x.Hint.Description)).ToList();
+            return list.Count == 0 ? r : r with { Misconceptions = list };
+        }).ToList();
     }
 
     [HttpGet("options")]
@@ -323,8 +342,60 @@ public class PracticeController : ControllerBase
         return StatusCode(201, ApiResponse<object>.Ok(await StateAsync(row)));
     }
 
+    public const int MisconceptionPracticeMax = 20;
+
+    /// <summary>
+    /// To-be T24 (Q24-7 a): phiên luyện tập (kiểm từng câu) gồm tối đa <see cref="MisconceptionPracticeMax"/> câu còn dùng được của môn
+    /// có phương án gắn hiểu sai (đang hoạt động, cùng môn); câu thuộc đoạn kéo theo cả đoạn (T18). Chọn ngẫu nhiên khi nhiều hơn.
+    /// </summary>
+    [HttpPost("misconception")]
+    public async Task<IActionResult> CreateFromMisconception([FromBody] CreateMisconceptionPracticeRequest request)
+    {
+        var userId = Actor(); if (userId == null) return Unauthorized();
+        if (request.SubjectId <= 0 || request.MisconceptionId <= 0) return BadRequest(ApiResponse<string>.Fail("Môn học hoặc hiểu sai không hợp lệ."));
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        await LockAsync(userId.Value);
+        if (!await AllowedSubjects(userId.Value).AnyAsync(x => x.Id == request.SubjectId))
+            return StatusCode(403, ApiResponse<string>.Fail("PRACTICE_SUBJECT_FORBIDDEN"));
+        if (!await _db.Misconceptions.AnyAsync(x => x.Id == request.MisconceptionId && x.SubjectId == request.SubjectId && x.Status == 1))
+            return NotFound(ApiResponse<string>.Fail("MISCONCEPTION_NOT_FOUND"));
+        await FinalizeExpiredOfUserAsync(userId.Value);
+        if (await OpenLimitAsync(userId.Value, PracticeSnapshotFactory.KindPractice) is { } limited) { await tx.CommitAsync(); return limited; }
+        var linked = (await _db.Questions.AsNoTracking().Include(x => x.Answers).Include(x => x.QuestionTags)
+                .Where(x => x.SubjectId == request.SubjectId && x.Status == 1 &&
+                    _db.AnswerMisconceptions.Any(l => l.MisconceptionId == request.MisconceptionId && l.Answer.QuestionId == x.Id && !l.Answer.IsCorrect))
+                .AsSplitQuery().ToListAsync())
+            .Where(x => PracticeSnapshotFactory.IsUsable(x, request.SubjectId)).ToList();
+        var groupIds = linked.Where(x => x.GroupId != null).Select(x => x.GroupId!.Value).Distinct().ToList();
+        var linkedIds = linked.Select(x => x.Id).ToHashSet();
+        var siblings = groupIds.Count == 0 ? new List<Question>()
+            : (await _db.Questions.AsNoTracking().Include(x => x.Answers).Include(x => x.QuestionTags)
+                    .Where(x => x.GroupId != null && groupIds.Contains(x.GroupId.Value) && x.Status == 1)
+                    .AsSplitQuery().ToListAsync())
+                .Where(x => !linkedIds.Contains(x.Id) && PracticeSnapshotFactory.IsUsable(x, request.SubjectId)).ToList();
+        var units = (await UnitsAsync(linked.Concat(siblings).ToList())).Where(u => u.Any(q => linkedIds.Contains(q.Id)))
+            .OrderBy(_ => Random.Shared.Next()).ToList();
+        var picked = new List<Question>(); var count = 0;
+        foreach (var unit in units)
+        {
+            if (count >= MisconceptionPracticeMax) break;
+            if (picked.Count + unit.Count > GroupedSelection.MaxPracticeQuestions) continue;
+            picked.AddRange(unit);
+            count += unit.Count(q => linkedIds.Contains(q.Id));
+        }
+        if (picked.Count == 0) { await tx.CommitAsync(); return NotEnough(0, 1); }
+        if (!await AttachMediaAsync(picked)) { await tx.CommitAsync(); return Conflict(ApiResponse<string>.Fail("QUESTION_GROUPS_CHANGED")); }
+        var row = NewSession(userId.Value, request.SubjectId, "perQuestion", PracticeSnapshotFactory.KindPractice, null, null, null, picked,
+            misconceptionId: request.MisconceptionId);
+        _db.PracticeSessions.Add(row);
+        await MediaReferenceWriter.AddFromJsonAsync(_db, "practice", row.Id, row.SnapshotJson);   // To-be T15
+        await _db.SaveChangesAsync(); await tx.CommitAsync();
+        return StatusCode(201, ApiResponse<object>.Ok(await StateAsync(row)));
+    }
+
     private static PracticeSession NewSession(Guid userId, int subjectId, string revealMode, string kind, int? durationMinutes,
-        PracticeSnapshotFactory.Criteria? criteria, Guid? retryOf, IReadOnlyList<Question> questions, bool cbm = false, bool? ahead = null)
+        PracticeSnapshotFactory.Criteria? criteria, Guid? retryOf, IReadOnlyList<Question> questions, bool cbm = false, bool? ahead = null,
+        int? misconceptionId = null)
     {
         var now = DateTime.UtcNow;
         return new PracticeSession
@@ -337,7 +408,8 @@ public class PracticeController : ControllerBase
                 subjectId, chapterIds = criteria?.ChapterIds ?? Array.Empty<int>(),
                 questionLevelIds = criteria?.QuestionLevelIds ?? Array.Empty<int>(), tagIds = criteria?.TagIds ?? Array.Empty<int>(),
                 questionCount = questions.Count, revealMode, kind, durationMinutes, retryOf,
-                cbm, ahead   // To-be T23
+                cbm, ahead,   // To-be T23
+                misconceptionId   // To-be T24
             }, Json),
             SnapshotJson = JsonSerializer.Serialize(PracticeSnapshotFactory.Create(subjectId, questions), Json),
             DraftJson = "[]"
@@ -460,7 +532,8 @@ public class PracticeController : ControllerBase
         {
             var previous = Draft(row).FirstOrDefault(x => x.QuestionId == questionId) ?? new AttemptAnswerDto(questionId, Array.Empty<Guid>());
             await tx.CommitAsync();
-            return Ok(ApiResponse<object>.Ok(new { result = PracticeCheck.Result(question, previous, ScoringPolicies.IsPartial(snapshot)), revision = row.Revision }));
+            return Ok(ApiResponse<object>.Ok(new { result = (await WithHintsAsync(snapshot, [PracticeCheck.Result(question, previous, ScoringPolicies.IsPartial(snapshot))]))[0],
+                revision = row.Revision }));
         }
         if (row.State != "inProgress") return Deny("PRACTICE_CLOSED");
         if (request.Revision != row.Revision) return Deny("CONCURRENCY_CONFLICT");
@@ -476,7 +549,8 @@ public class PracticeController : ControllerBase
         row.Revision++;
         await _db.SaveChangesAsync(); await tx.CommitAsync();
         var answered = draft.First(x => x.QuestionId == questionId);
-        return Ok(ApiResponse<object>.Ok(new { result = PracticeCheck.Result(question, answered, ScoringPolicies.IsPartial(snapshot)), revision = row.Revision }));
+        return Ok(ApiResponse<object>.Ok(new { result = (await WithHintsAsync(snapshot, [PracticeCheck.Result(question, answered, ScoringPolicies.IsPartial(snapshot))]))[0],
+            revision = row.Revision }));
     }
 
     [HttpGet("{id:guid}/review")]
@@ -489,10 +563,14 @@ public class PracticeController : ControllerBase
         var byQuestion = Draft(row).ToDictionary(x => x.QuestionId);
         var reviewSnapshot = Snapshot(row);
         var partial = ScoringPolicies.IsPartial(reviewSnapshot);   // To-be T21
+        // To-be T24 (Q24-5 a): hiểu sai của phương án sai đã chọn (phiên đã nộp)
+        var hints = await MisconceptionHints.ForAnswersAsync(_db, reviewSnapshot.Questions.SelectMany(q =>
+            MisconceptionHints.SelectedWrong(q, byQuestion.GetValueOrDefault(q.Id)?.SelectedAnswerIds ?? [])));
         var questions = reviewSnapshot.Questions.Select(question =>
         {
             var answer = byQuestion.GetValueOrDefault(question.Id) ?? new AttemptAnswerDto(question.Id, Array.Empty<Guid>());
             var shortAnswer = AnswerGrading.IsShortAnswer(question);
+            var selected = answer.SelectedAnswerIds.ToHashSet();
             return new
             {
                 id = question.Id, questionTypeId = question.QuestionTypeId, content = question.Content,
@@ -509,7 +587,8 @@ public class PracticeController : ControllerBase
                 correctItems = AnswerGrading.CorrectItems(question),
                 matches = AttemptSnapshotFactory.MatchesFor(question),
                 options = question.Options.Where(_ => !shortAnswer).Select(option => new { id = option.Id, content = option.Content, isCorrect = option.IsCorrect,
-                    matchId = option.MatchId, matchContent = option.MatchContent }).ToList(),
+                    matchId = option.MatchId, matchContent = option.MatchContent,
+                    misconception = MisconceptionHints.For(question, option, selected, hints) }).ToList(),   // To-be T24
                 explanation = question.Explanation,
                 media = AttemptSnapshotFactory.MediaFor(question, MediaUrlFactory.For(_media, row.UserId))   // To-be T15
             };

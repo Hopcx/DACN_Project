@@ -87,6 +87,9 @@ namespace Project.Infrastructure.Persistence.Repositories
                 obj.Status = answer.Status;
                 obj.UpdatedBy = answer.UpdatedBy;
                 obj.UpdatedAt = answer.UpdatedAt;
+                // Review T24 #7: phương án thành đáp án đúng thì không còn là "hiểu sai"
+                if (obj.IsCorrect)
+                    _context.AnswerMisconceptions.RemoveRange(_context.AnswerMisconceptions.Where(x => x.AnswerId == id));
 
                 var update = _context.Answers.Update(obj).Entity;
                 await _context.SaveChangesAsync();

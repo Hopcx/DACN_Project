@@ -125,7 +125,9 @@ public class ReviewController : ControllerBase
                 Question = _db.Questions.Where(q => q.Id == c.SourceQuestionId)
                     .Select(q => new { q.Content, q.QuestionTypeId, q.ChapterId, ChapterName = q.Chapter != null ? q.Chapter.Name : null })
                     .FirstOrDefault(),
-                SubjectName = _db.Subjects.Where(s => s.Id == c.SubjectId).Select(s => s.Name).FirstOrDefault()
+                SubjectName = _db.Subjects.Where(s => s.Id == c.SubjectId).Select(s => s.Name).FirstOrDefault(),
+                // To-be T24: hiểu sai (đang hoạt động) của lần sai gần nhất
+                MisconceptionName = _db.Misconceptions.Where(m => m.Id == c.LastMisconceptionId && m.Status == 1).Select(m => m.Name).FirstOrDefault()
             }).ToListAsync();
         var items = rows.Select(x => new
         {
@@ -134,7 +136,10 @@ public class ReviewController : ControllerBase
             chapterId = x.Question?.ChapterId, chapterName = x.Question?.ChapterName,
             origin = x.Card.Origin, reasonCode = x.Card.ReasonCode, note = x.Card.Note,
             wrongCount = x.Card.WrongCount, lastWrongAtUtc = Utc(x.Card.LastWrongAtUtc), lastWrongSourceKind = x.Card.LastWrongSourceKind,
-            correctStreak = x.Card.CorrectStreak, dueAtUtc = Utc(x.Card.DueAtUtc), reps = x.Card.Reps, lapses = x.Card.Lapses
+            correctStreak = x.Card.CorrectStreak, dueAtUtc = Utc(x.Card.DueAtUtc), reps = x.Card.Reps, lapses = x.Card.Lapses,
+            // To-be T24 (Q24-6 a): gợi ý lý do "hiểu sai khái niệm" khi học viên chưa tự chọn lý do
+            misconceptionName = x.MisconceptionName,
+            suggestedReasonCode = x.Card.ReasonCode == null && x.MisconceptionName != null ? "misconception" : null
         }).ToList();
         // Bộ lọc chương: chương của các câu trong sổ (theo môn đang lọc)
         var chapterQuery = VisibleCards(userId.Value).AsNoTracking().Where(c => c.InNotebook);
@@ -169,6 +174,10 @@ public class ReviewController : ControllerBase
         var mediaUrl = MediaUrlFactory.For(_media, userId.Value);
         var chapterName = question.ChapterId == null ? null
             : await _db.Chapters.Where(x => x.Id == question.ChapterId).Select(x => x.Name).FirstOrDefaultAsync();
+        // To-be T24 (Q24-6 a): hiểu sai của lần sai gần nhất (chỉ hiểu sai đang hoạt động)
+        var misconception = card.LastMisconceptionId == null ? null
+            : await _db.Misconceptions.AsNoTracking().Where(x => x.Id == card.LastMisconceptionId && x.Status == 1)
+                .Select(x => new { id = x.Id, name = x.Name, description = x.Description }).FirstOrDefaultAsync();
         return Ok(ApiResponse<object>.Ok(new
         {
             questionId, subjectId = card.SubjectId, chapterId = question.ChapterId, chapterName,
@@ -187,7 +196,9 @@ public class ReviewController : ControllerBase
                 inNotebook = card.InNotebook, origin = card.Origin, reasonCode = card.ReasonCode, note = card.Note,
                 wrongCount = card.WrongCount, lastWrongAtUtc = Utc(card.LastWrongAtUtc), lastWrongSourceKind = card.LastWrongSourceKind,
                 correctStreak = card.CorrectStreak, dueAtUtc = Utc(card.DueAtUtc), lastReviewAtUtc = Utc(card.LastReviewAtUtc),
-                reps = card.Reps, lapses = card.Lapses, stability = card.Stability, difficulty = card.Difficulty
+                reps = card.Reps, lapses = card.Lapses, stability = card.Stability, difficulty = card.Difficulty,
+                lastMisconception = misconception,   // To-be T24
+                suggestedReasonCode = card.ReasonCode == null && misconception != null ? "misconception" : null
             }
         }));
     }
