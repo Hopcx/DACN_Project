@@ -102,6 +102,9 @@ public class QuestionService : IQuestionService
             throw new BadRequestException("Môn, loại và mức độ câu hỏi phải hợp lệ; chỉ hỗ trợ loại 1–6.");
         if (dto.Status is not null and not 0 and not 1)
             throw new BadRequestException("Trạng thái chỉ nhận 0 hoặc 1.");
+        // To-be T27: lời giải phương án ≤ 2000 ký tự (chỉ lưu cho loại 1–3)
+        if (dto.Answers != null && dto.Answers.Any(x => x != null && !OptionExplanations.TryNormalize(x.Explanation, out _)))
+            throw new BadRequestException($"Lời giải phương án tối đa {OptionExplanations.MaxLength} ký tự.");
         if (dto.QuestionTypeId == ShortAnswerMatcher.QuestionTypeId) { ValidateShortAnswer(dto); return; }
         if (QuestionKinds.HasItems(dto.QuestionTypeId)) { ValidateItems(dto); return; }
         if (dto.Answers == null || dto.Answers.Count < 2 || dto.Answers.Count > 20 ||
@@ -175,7 +178,8 @@ public class QuestionService : IQuestionService
     {
         Content = x.Content.Trim(), Status = 1,
         IsCorrect = dto.QuestionTypeId == QuestionKinds.Matching || x.IsCorrect,
-        MatchContent = dto.QuestionTypeId == QuestionKinds.Matching ? x.MatchContent?.Trim() : null
+        MatchContent = dto.QuestionTypeId == QuestionKinds.Matching ? x.MatchContent?.Trim() : null,
+        Explanation = OptionExplanations.Supports(dto.QuestionTypeId) && OptionExplanations.TryNormalize(x.Explanation, out var text) ? text : null   // To-be T27
     }).ToList();
 
     private static QuestionResponseDto Map(Question item) => new()
@@ -190,6 +194,6 @@ public class QuestionService : IQuestionService
         ShortAnswerTolerance = item.ShortAnswerTolerance,
         GroupId = item.GroupId, GroupOrder = item.GroupOrder, GroupTitle = item.Group?.Title,   // To-be T18
         Answers = item.Answers.Where(x => x.Status != 255).OrderBy(x => x.Id).Select(x => new QuestionAnswerResponseDto
-        { Id = x.Id, Content = x.Content, IsCorrect = x.IsCorrect, MatchContent = x.MatchContent }).ToList()
+        { Id = x.Id, Content = x.Content, IsCorrect = x.IsCorrect, MatchContent = x.MatchContent, Explanation = x.Explanation }).ToList()
     };
 }

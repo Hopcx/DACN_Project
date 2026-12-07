@@ -92,6 +92,10 @@ namespace Project.Api
                 // To-be T25: ngưỡng cờ "cần xem" + giới hạn sự kiện trình duyệt (kiểm khi khởi động)
                 builder.Services.AddSingleton((builder.Configuration.GetSection("Integrity").Get<Project.Application.Services.IntegrityOptions>()
                     ?? new Project.Application.Services.IntegrityOptions()).Validate());
+                // To-be T27 (Q27-2/3/10 a): AI tắt mặc định; bật cần Ai:Enabled = true + khóa ANTHROPIC_API_KEY (biến môi trường / user-secrets).
+                // Provider "fake" (không gọi mạng) chỉ cho phép ở Development — dùng cho test/UAT.
+                builder.Services.AddSingleton(Project.Api.Services.Ai.AiSetup.Create(builder.Configuration, builder.Environment));
+                builder.Services.AddScoped<Project.Api.Services.Ai.AiExplanationStore>();
                 builder.Services.AddScoped<Project.Application.Interfaces.Services.IExamVariantService, Project.Api.Services.ExamVariantStore>();
                 builder.Services.AddSingleton<IVerificationEmailSender, VerificationEmailSender>();
                 builder.Services.AddHostedService<ExpiredAccessTokenCleanupService>();

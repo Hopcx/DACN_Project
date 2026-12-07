@@ -93,7 +93,7 @@ SELECT CONCAT(@s,'|',@e,'|',@sc);
     $start = Call 'POST' "/web/exam-schedules/$schedule/attempts" $tokenS
     Expect $start.status 200 'start'
     $attempt = $start.body.data.attemptId
-    Expect (Sql "SELECT CONCAT(JSON_VALUE(SnapshotJson,'$.version'),'|',JSON_VALUE(SnapshotJson,'$.scoringPolicy')) FROM dbo.ExamAttempts WHERE Id='$attempt';") '8|partial' 'snapshot v8 + policy'
+    Expect (Sql "SELECT CONCAT(JSON_VALUE(SnapshotJson,'$.version'),'|',JSON_VALUE(SnapshotJson,'$.scoringPolicy')) FROM dbo.ExamAttempts WHERE Id='$attempt';") '9|partial' 'snapshot v9 + policy'
     $qs = @($start.body.data.questions); $st = @($qs | Where-Object questionTypeId -eq 6)[0]; $one = @($qs | Where-Object questionTypeId -eq 2)[0]
     $truth = @{}; foreach ($kv in (Sql "SELECT STRING_AGG(CONCAT(JSON_VALUE(o.value,'$.id'),'=',JSON_VALUE(o.value,'$.isCorrect')),',') FROM dbo.ExamAttempts a CROSS APPLY OPENJSON(a.SnapshotJson,'$.questions') q CROSS APPLY OPENJSON(q.value,'$.options') o WHERE a.Id='$attempt' AND JSON_VALUE(q.value,'$.questionTypeId')='6';") -split ',') { $x = $kv.Split('='); $truth[$x[0].ToLowerInvariant()] = $x[1] -eq 'true' }
     # 3 ý đúng, ý cuối sai

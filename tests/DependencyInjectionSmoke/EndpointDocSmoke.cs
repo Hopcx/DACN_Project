@@ -21,6 +21,7 @@ internal static class EndpointDocSmoke
         typeof(MisconceptionController),   // T24
         typeof(IntegrityController), typeof(RoomNetworkController),   // T25
         typeof(AccommodationController),   // T26
+        typeof(AiQuestionController),   // T27
     ];
 
     public static void Run()

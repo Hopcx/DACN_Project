@@ -186,8 +186,9 @@ public class ReviewController : ControllerBase
                 id = q.Id, questionTypeId = q.QuestionTypeId, content = q.Content, groupId = q.GroupId,
                 acceptedAnswers = shortAnswer ? AnswerGrading.AcceptedAnswers(q) : null,
                 correctItems = AnswerGrading.CorrectItems(q), matches = AttemptSnapshotFactory.MatchesFor(q),
+                // To-be T27: sổ lỗi sai là chỗ ôn lại (không có lựa chọn của lần làm) → hiện lời giải mọi phương án (ngân hàng hiện tại)
                 options = q.Options.Where(_ => !shortAnswer).Select(option => new { id = option.Id, content = option.Content,
-                    isCorrect = option.IsCorrect, matchId = option.MatchId, matchContent = option.MatchContent }).ToList(),
+                    isCorrect = option.IsCorrect, matchId = option.MatchId, matchContent = option.MatchContent, explanation = option.Explanation }).ToList(),
                 explanation = q.Explanation, media = AttemptSnapshotFactory.MediaFor(q, mediaUrl)
             },
             groups = AttemptSnapshotFactory.GroupsForStudent(snapshot, mediaUrl),
