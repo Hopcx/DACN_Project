@@ -36,6 +36,7 @@ PartialScoringSmoke.Run();
 ItemAnalysisSmoke.Run();   // T22
 ReviewSmoke.Run();   // T23
 MisconceptionSmoke.Run();   // T24
+IntegritySmoke.Run();   // T25
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();
@@ -64,6 +65,7 @@ services.AddScoped<ChapterStore>();
 services.AddScoped<TagStore>();
 services.AddScoped<MisconceptionStore>();   // T24
 services.AddScoped<MisconceptionQuery>();   // T24
+services.AddSingleton(new Project.Application.Services.IntegrityOptions().Validate());   // T25
 services.AddScoped<PracticeFinalizer>();
 services.AddScoped<ClassRankingQuery>();
 services.AddScoped<ClassReportQuery>();
@@ -105,7 +107,8 @@ var controllerTypes = new[]
     typeof(QuestionExportController), typeof(AccountExcelController), typeof(AdminAuditController),
     typeof(TeacherOverviewController), typeof(ChapterController), typeof(TagController), typeof(PracticeController), typeof(ReviewFlagController), typeof(StudentClassController), typeof(StudentAnalysisController),
     typeof(MediaController), typeof(QuestionMediaController), typeof(AdminMediaController), typeof(QuestionGroupController),
-    typeof(MisconceptionController)   // T24
+    typeof(MisconceptionController),   // T24
+    typeof(IntegrityController), typeof(RoomNetworkController)   // T25
 };
 
 foreach (var controllerType in controllerTypes)

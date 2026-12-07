@@ -89,6 +89,9 @@ namespace Project.Api
                 builder.Services.AddScoped<TagStore>();
                 builder.Services.AddScoped<MisconceptionStore>();   // To-be T24
                 builder.Services.AddScoped<MisconceptionQuery>();   // To-be T24
+                // To-be T25: ngưỡng cờ "cần xem" + giới hạn sự kiện trình duyệt (kiểm khi khởi động)
+                builder.Services.AddSingleton((builder.Configuration.GetSection("Integrity").Get<Project.Application.Services.IntegrityOptions>()
+                    ?? new Project.Application.Services.IntegrityOptions()).Validate());
                 builder.Services.AddScoped<Project.Application.Interfaces.Services.IExamVariantService, Project.Api.Services.ExamVariantStore>();
                 builder.Services.AddSingleton<IVerificationEmailSender, VerificationEmailSender>();
                 builder.Services.AddHostedService<ExpiredAccessTokenCleanupService>();

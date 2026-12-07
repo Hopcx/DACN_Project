@@ -43,6 +43,8 @@ public sealed class AdminAttemptVoidController : ControllerBase
         row.Submission.VoidedAtUtc = DateTime.UtcNow;
         row.Submission.VoidedByUserId = actor;
         row.Submission.VoidReason = reason;
+        // To-be T25: mốc hủy trong nhật ký liêm chính
+        Project.Api.Services.IntegrityLog.Add(_db, row.Id, "voided", null, new { reason }, actor, row.Submission.VoidedAtUtc);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
         return Ok(ApiResponse<object>.Ok(new { attemptId = id, state = "voided",

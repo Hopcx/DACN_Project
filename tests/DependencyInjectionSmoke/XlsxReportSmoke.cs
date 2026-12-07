@@ -86,6 +86,13 @@ internal static class XlsxReportSmoke
         Check(t24[6].Rows[0][0].Text == "Nhầm dấu" && t24[6].Rows[0][3].Number == 1 && t24[6].Rows[0][4].Number == 3 && t24[6].Rows[0][5].Number == 33.3m &&
               t24[6].Rows[0][7].Text == "Câu #1 — x = -2: 1" && t24[6].Rows[0][8].Text == "Học viên A (a): 2", "Misconception row values.");
         Check(t24[6].Rows[1][0].Text == "Cũ (đã ẩn/tạm ngừng)" && t24[6].Rows[1][1].Text == "—", "Hidden misconception labelled.");
+        // T25: cột "Cần xem" + "Số lần rời tab" cuối sheet xếp hạng (chỉ khi có dữ liệu liêm chính)
+        var t25 = ClassReportExport.Build(view, new ClassReportExportInfo("Lớp A", "LA-01", "Toán", "GV (gv)", end), null, null,
+            new Dictionary<Guid, RankingIntegrity> { [users[0]] = new(2, 5), [users[1]] = new(0, 1) });
+        Check(t25[0].Headers.Count == 7 + 27 + 3 + 2 && t25[0].Headers[^2] == "Cần xem" && t25[0].Headers[^1] == "Số lần rời tab" &&
+              t25[0].Widths!.Count == t25[0].Headers.Count, "T25 ranking columns.");
+        Check(t25[0].Rows[0][^2].Text == "Cần xem (2 lượt)" && t25[0].Rows[0][^1].Number == 5 && t25[0].Rows[1][^2].Text == "" &&
+              t25[0].Rows[1][^1].Number == 1 && t25[0].Rows[2][^1].Number == 0, "T25 ranking values (no data → blank / 0).");
         var r = sheets[0];
         Check(r.Headers.Count == 7 + 27 + 3 && r.Headers[^3] == "Điểm tổng (thang 10)" && r.Headers[7].StartsWith("L1 (kết thúc 20/11/2026)"),
             "Ranking headers: fixed + one per counted schedule (not the not-counted one).");

@@ -52,6 +52,8 @@ public sealed class AttemptFinalizer
         // To-be T11: kết quả từng câu cùng transaction chốt
         var subjectId = await _db.Exams.Where(x => x.Id == row.ExamId).Select(x => x.SubjectId).FirstAsync(cancellationToken);
         await QuestionOutcomeWriter.AddForAttemptAsync(_db, row, subjectId, cancellationToken);
+        // To-be T25: mốc kết thúc trong nhật ký liêm chính
+        IntegrityLog.Add(_db, row.Id, timedOut ? "timedOut" : "submitted", null, null, null, serverNowUtc);
         await _db.SaveChangesAsync(cancellationToken);
         return true;
     }
