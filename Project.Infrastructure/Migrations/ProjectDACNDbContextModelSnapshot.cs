@@ -115,6 +115,59 @@ namespace Project.Infrastructure.Migrations
                     b.ToTable("AnswerSubmissions");
                 });
 
+            modelBuilder.Entity("Project.Domain.Entities.AttemptIntegrityEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ClientAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DetailJson")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid?>("EventId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId", "EventId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AttemptIntegrityEvents_Event")
+                        .HasFilter("[EventId] IS NOT NULL");
+
+                    b.HasIndex("AttemptId", "RecordedAtUtc");
+
+                    b.ToTable("AttemptIntegrityEvents", (string)null);
+                });
+
             modelBuilder.Entity("Project.Domain.Entities.AttemptVisibilityEvent", b =>
                 {
                     b.Property<Guid>("AttemptId")
@@ -478,6 +531,16 @@ namespace Project.Infrastructure.Migrations
                     b.Property<bool>("AllowViewResult")
                         .HasColumnType("bit");
 
+                    b.Property<int>("ClientEventCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("ClientEventOverflow")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime>("DeadlineUtc")
                         .HasColumnType("datetime2");
 
@@ -497,11 +560,23 @@ namespace Project.Infrastructure.Migrations
                     b.Property<DateTime?>("FinishedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("IntegrityFlags")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("LastIp")
+                        .HasMaxLength(45)
+                        .HasColumnType("nvarchar(45)");
+
                     b.Property<double>("PassMark")
                         .HasColumnType("float");
 
                     b.Property<int>("Revision")
                         .HasColumnType("int");
+
+                    b.Property<string>("SessionKeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<string>("SnapshotJson")
                         .IsRequired()
@@ -525,6 +600,9 @@ namespace Project.Infrastructure.Migrations
                     b.HasIndex("ExamId");
 
                     b.HasIndex("ExamScheduleId");
+
+                    b.HasIndex("IntegrityFlags")
+                        .HasFilter("[IntegrityFlags] IS NOT NULL");
 
                     b.HasIndex("UserId", "ExamScheduleId")
                         .IsUnique()
@@ -666,6 +744,11 @@ namespace Project.Infrastructure.Migrations
 
                     b.Property<int?>("RoomId")
                         .HasColumnType("int");
+
+                    b.Property<byte>("SecurityLevel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)0);
 
                     b.Property<DateTime>("StartTime")
                         .HasColumnType("datetime2");
@@ -1846,6 +1929,10 @@ namespace Project.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("AllowedNetworks")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<int>("Capacity")
                         .HasColumnType("int");
 
@@ -2188,6 +2275,17 @@ namespace Project.Infrastructure.Migrations
                     b.Navigation("Question");
 
                     b.Navigation("Submission");
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.AttemptIntegrityEvent", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.ExamAttempt", "Attempt")
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Attempt");
                 });
 
             modelBuilder.Entity("Project.Domain.Entities.AttemptVisibilityEvent", b =>

@@ -32,6 +32,9 @@ namespace Project.Domain.Entities
 
         public int? RoomId { get; set; }
 
+        // To-be T25 (Q25-1 a): 0 = Thường (chỉ ghi nhật ký), 1 = Phòng máy (khóa một thiết bị + dải IP của phòng)
+        public byte SecurityLevel { get; set; }
+
         public Guid? CreatedBy { get; set; }
 
         public Guid? UpdatedBy { get; set; }

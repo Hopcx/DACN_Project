@@ -14,6 +14,12 @@ public class ExamAttemptConfiguration : IEntityTypeConfiguration<ExamAttempt>
         entity.Property(x => x.State).HasMaxLength(20).IsRequired();
         entity.Property(x => x.SnapshotJson).HasColumnType("nvarchar(max)").IsRequired();
         entity.Property(x => x.DraftJson).HasColumnType("nvarchar(max)").IsRequired();
+        entity.Property(x => x.SessionKeyHash).HasMaxLength(64);   // To-be T25
+        entity.Property(x => x.LastIp).HasMaxLength(45);
+        entity.Property(x => x.IntegrityFlags).HasMaxLength(200);
+        entity.Property(x => x.ClientEventCount).HasDefaultValue(0);
+        entity.Property(x => x.ClientEventOverflow).HasDefaultValue(0);
+        entity.HasIndex(x => x.IntegrityFlags).HasFilter("[IntegrityFlags] IS NOT NULL");
         entity.HasIndex(x => new { x.UserId, x.ExamScheduleId });
         entity.HasIndex(x => new { x.UserId, x.ExamScheduleId }).IsUnique()
             .HasFilter("[State] = 'inProgress'").HasDatabaseName("UX_ExamAttempts_Open");

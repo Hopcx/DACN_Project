@@ -17,6 +17,13 @@ public class ExamAttempt
     public string DraftJson { get; set; } = "[]";
     public double PassMark { get; set; }
     public bool AllowViewResult { get; set; }
+    // To-be T25: khóa phiên (SHA-256 hex của khóa cấp cho thiết bị; null = lần mở kế tiếp được nhận khóa mới),
+    // IP lần cuối server thấy, cờ "cần xem" tính lại mỗi lần ghi nhật ký, số sự kiện phía trình duyệt đã ghi/bị bỏ (vượt trần)
+    public string? SessionKeyHash { get; set; }
+    public string? LastIp { get; set; }
+    public string? IntegrityFlags { get; set; }
+    public int ClientEventCount { get; set; }
+    public int ClientEventOverflow { get; set; }
     public ExamAttemptSubmission? Submission { get; set; }
 }
 

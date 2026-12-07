@@ -124,7 +124,7 @@ public sealed class AdminAttemptReportController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] int page = 1, [FromQuery] int pageSize = 10,
         [FromQuery] int? examId = null, [FromQuery] int? classId = null, [FromQuery] int? subjectId = null,
-        [FromQuery] string? state = null)
+        [FromQuery] string? state = null, [FromQuery] bool? needsReview = null)   // To-be T25: lọc "Cần xem"
     {
         if (page < 1 || page > 100000 || pageSize is < 1 or > 100 ||
             examId is <= 0 || classId is <= 0 || subjectId is <= 0 ||
@@ -141,6 +141,8 @@ public sealed class AdminAttemptReportController : ControllerBase
         if (state == "voided") attempts = attempts.Where(x => x.Submission != null && x.Submission.VoidedAtUtc != null);
         else if (state != null) attempts = attempts.Where(x => x.State == state &&
             (x.Submission == null || x.Submission.VoidedAtUtc == null));
+        if (needsReview == true) attempts = attempts.Where(x => x.IntegrityFlags != null);
+        else if (needsReview == false) attempts = attempts.Where(x => x.IntegrityFlags == null);
 
         // A finalized attempt is one new attempt row in either terminal score state
         // with its unique submission. Hidden results and timeouts are included.
@@ -174,7 +176,10 @@ public sealed class AdminAttemptReportController : ControllerBase
                 IsPassed = attempt.Submission == null ? (bool?)null : attempt.Submission.IsPassed,
                 VoidedAtUtc = attempt.Submission == null ? (DateTime?)null : attempt.Submission.VoidedAtUtc,
                 VoidedByUserId = attempt.Submission == null ? (Guid?)null : attempt.Submission.VoidedByUserId,
-                VoidReason = attempt.Submission == null ? null : attempt.Submission.VoidReason
+                VoidReason = attempt.Submission == null ? null : attempt.Submission.VoidReason,
+                attempt.IntegrityFlags,   // To-be T25
+                VisibilityCount = _db.AttemptVisibilityEvents.Count(v => v.AttemptId == attempt.Id && v.IsCounted),
+                VoidRequested = _db.AttemptIntegrityEvents.Any(e => e.AttemptId == attempt.Id && e.Kind == "voidRequested")
             }).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var items = rows.Select(x => new {
             source = "dacnAttempt", attemptId = x.Id, userId = x.UserId, userName = x.UserName,
@@ -187,12 +192,15 @@ public sealed class AdminAttemptReportController : ControllerBase
             submittedAt = x.SubmittedAtUtc.HasValue ? Utc(x.SubmittedAtUtc.Value) : (DateTime?)null,
             totalMark = x.TotalMark, isPassed = x.IsPassed,
             voidedAt = x.VoidedAtUtc.HasValue ? Utc(x.VoidedAtUtc.Value) : (DateTime?)null,
-            voidedByUserId = x.VoidedByUserId, voidReason = x.VoidReason
+            voidedByUserId = x.VoidedByUserId, voidReason = x.VoidReason,
+            // To-be T25 (Q25-7 a): "Cần xem" kèm lý do + số lần rời tab
+            needsReview = x.IntegrityFlags != null, integrityFlags = Project.Application.Services.IntegrityRules.ParseFlags(x.IntegrityFlags),
+            visibilityCount = x.VisibilityCount, voidRequested = x.VoidRequested
         }).ToList();
         return Ok(ApiResponse<object>.Ok(new {
             scope = "dacnAttemptsOnly", classFilterMeaning = "scheduleAssignedToClass",
             page, pageSize, totalCount = totalAttempts,
-            filters = new { examId, classId, subjectId, state },
+            filters = new { examId, classId, subjectId, state, needsReview },
             summary = new {
                 totalAttempts, inProgressCount, voidedCount,
                 finalizedCount, submittedCount = finalizedCount - timeoutCount, timeoutCount,

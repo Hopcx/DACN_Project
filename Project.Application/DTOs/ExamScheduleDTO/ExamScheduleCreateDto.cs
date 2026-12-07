@@ -12,5 +12,7 @@ namespace Project.Application.DTOs.ExamScheduleDTO
         public byte? Status { get; set; }
         public int? SubjectId { get; set; }
         public int? RoomId { get; set; }
+        // To-be T25 (Q25-1 a): 0 = Thường, 1 = Phòng máy. null khi sửa = giữ nguyên; khi tạo = 0
+        public byte? SecurityLevel { get; set; }
     }
 }

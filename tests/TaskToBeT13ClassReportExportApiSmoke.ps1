@@ -145,7 +145,7 @@ SELECT CONCAT(@s,'|',@e,'|',@class);
     $rk = $book.sheets[0]
     if (-not $rk['AH1'].v.StartsWith('L27 (kết thúc ')) { throw "AH1 header: $($rk['AH1'].v)" }   # 7 cột cố định + 27 lịch → H..AH
     Expect $rk['AI1'].v 'Điểm tổng (thang 10)' 'total header after schedule columns'
-    Expect "$($rk['AJ1'].v)|$($rk['AK1'].v)|$($null -eq $rk['AL1'])" 'Số lần đạt|Nhóm|True' 'last headers AJ/AK, nothing after'
+    Expect "$($rk['AJ1'].v)|$($rk['AK1'].v)|$($rk['AL1'].v)|$($rk['AM1'].v)|$($null -eq $rk['AN1'])" 'Số lần đạt|Nhóm|Cần xem|Số lần rời tab|True' 'last headers AJ..AM (T25: +2 cột liêm chính), nothing after'
     $api = (Call "/web/teacher/classes/$class/ranking" $tokenA).body.data
     for ($row = 0; $row -lt 5; $row++) {
         $s = $api.students[$row]; $n = $row + 2
