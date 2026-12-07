@@ -16,7 +16,9 @@ public sealed record PracticeCheckResult(Guid QuestionId, IReadOnlyList<Guid> Se
     // T21: tỉ lệ điểm 0–1 của câu (chấm từng phần với câu nhiều mệnh đề / ghép cặp); IsCorrect = đúng hoàn toàn
     decimal ScoreFraction = 0m,
     // T24 (Q24-5 a): hiểu sai của phương án SAI đã chọn (chỉ sau khi chốt câu); controller gắn từ DB
-    IReadOnlyList<OptionMisconceptionHint>? Misconceptions = null);
+    IReadOnlyList<OptionMisconceptionHint>? Misconceptions = null,
+    // T27 (Q27-6 a): lời giải phương án đúng + phương án sai đã chọn (snapshot v9; cũ hơn → rỗng)
+    IReadOnlyList<OptionExplanationHint>? OptionExplanations = null);
 
 /// <summary>To-be T24: hiểu sai gắn với một phương án (Id phương án trong snapshot).</summary>
 public sealed record OptionMisconceptionHint(Guid OptionId, int Id, string Name, string? Description);
@@ -41,7 +43,8 @@ public static class PracticeCheck
             shortAnswer ? answer.Text : null, shortAnswer ? AnswerGrading.AcceptedAnswers(question) : null,
             // T17: ghép cặp / nhiều mệnh đề — câu trả lời từng mục và đáp án đúng từng mục (sau khi chốt)
             AnswerGrading.HasItems(question) ? answer.Items ?? [] : null, AnswerGrading.CorrectItems(question),
-            AnswerGrading.ScoreFraction(question, answer, partial));
+            AnswerGrading.ScoreFraction(question, answer, partial), null,
+            OptionExplanations.VisibleList(question, answer.SelectedAnswerIds.ToHashSet()));
     }
 
     /// <summary>Kết quả các câu đã chốt theo thứ tự snapshot (cho GET phiên perQuestion).</summary>

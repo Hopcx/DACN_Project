@@ -22,6 +22,8 @@ namespace Project.Infrastructure.Persistence.Configurations
 
             // To-be T17: vế phải của câu ghép cặp (loại 5)
             entity.Property(e => e.MatchContent).HasMaxLength(2000);
+            // To-be T27: lời giải từng phương án
+            entity.Property(e => e.Explanation).HasMaxLength(2000);
         }
     }
 

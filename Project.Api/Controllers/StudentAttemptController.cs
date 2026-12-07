@@ -248,7 +248,8 @@ public class StudentAttemptController : ControllerBase
             options = question.Options.Where(_ => !shortAnswer).Select(option => new {
                 id = option.Id, content = option.Content, isCorrect = option.IsCorrect,
                 matchId = option.MatchId, matchContent = option.MatchContent,   // T17: cặp đúng (loại 5), chỉ khi được xem lại
-                misconception = MisconceptionHints.For(question, option, selected, hints)   // To-be T24
+                misconception = MisconceptionHints.For(question, option, selected, hints),   // To-be T24
+                explanation = OptionExplanations.Visible(question, option, selected)   // To-be T27 (Q27-6 a)
             }).ToList(),
             text = shortAnswer ? answer.Text : null,
             acceptedAnswers = shortAnswer ? AnswerGrading.AcceptedAnswers(question) : null,

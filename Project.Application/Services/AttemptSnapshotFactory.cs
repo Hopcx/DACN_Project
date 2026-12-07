@@ -73,7 +73,9 @@ public static class AttemptSnapshotFactory
         var itemized = QuestionKinds.HasItems(question.QuestionTypeId);   // review T17: vế trái/mệnh đề cắt khoảng trắng như vế phải
         var options = Array.AsReadOnly(question.Answers.Where(x => x.Status == 1).OrderBy(x => x.Id).Select(answer =>
             new AttemptOptionSnapshot(Guid.NewGuid(), answer.Id, itemized ? answer.Content.Trim() : answer.Content, matching || answer.IsCorrect,
-                matching ? Guid.NewGuid() : null, matching ? answer.MatchContent!.Trim() : null)).ToArray());
+                matching ? Guid.NewGuid() : null, matching ? answer.MatchContent!.Trim() : null,
+                // v9 (T27): lời giải phương án — chỉ loại 1–3, rỗng → null
+                OptionExplanations.Supports(question.QuestionTypeId) && !string.IsNullOrWhiteSpace(answer.Explanation) ? answer.Explanation.Trim() : null)).ToArray());
         IReadOnlyList<Guid>? matchOrder = null;
         if (matching)
         {
