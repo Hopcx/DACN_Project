@@ -4,6 +4,8 @@ using Project.Application.Services;
 namespace Project.Api.Services;
 
 public sealed record ClassReportExportInfo(string ClassName, string ClassCode, string? SubjectName, string ExporterName, DateTime ExportedAtUtc);
+/// <summary>To-be T25 (Q25-10 a): liêm chính của học viên trên các lượt được tính xếp hạng — số lượt "cần xem", tổng số lần rời tab.</summary>
+public sealed record RankingIntegrity(int FlaggedAttempts, int TabSwitches);
 
 /// <summary>
 /// To-be T13 (Q14): dựng 4 sheet "Xếp hạng lớp", "Theo chương", "Câu hay sai", "Thông tin" từ báo cáo lớp (T10 + T12).
@@ -30,7 +32,7 @@ public static class ClassReportExport
     }
 
     public static IReadOnlyList<XlsxSheet> Build(ClassReportView report, ClassReportExportInfo info, ItemAnalysisView? items = null,
-        MisconceptionClassView? misconceptions = null)
+        MisconceptionClassView? misconceptions = null, IReadOnlyDictionary<Guid, RankingIntegrity>? integrity = null)
     {
         var data = report.Ranking;
         var counted = data.Schedules.Where(s => s.Counted).ToList();
@@ -40,6 +42,7 @@ public static class ClassReportExport
         var rankingHeaders = new List<string> { "STT", "Hạng", "Username", "Họ tên", "Email", "Số lịch đã làm", "Tổng số lịch" };
         rankingHeaders.AddRange(counted.Select(s => $"{Label(s)} (kết thúc {Vietnam(s.EndTime, "dd/MM/yyyy")})"));
         rankingHeaders.AddRange(["Điểm tổng (thang 10)", "Số lần đạt", "Nhóm"]);
+        if (integrity != null) rankingHeaders.AddRange(["Cần xem", "Số lần rời tab"]);   // To-be T25
         var rankingRows = data.Members.Select(m => (m, r: byUser[m.UserId]))
             .OrderBy(x => x.r.Rank ?? int.MaxValue).ThenBy(x => x.m.FullName).ThenBy(x => x.m.UserName)
             .Select((x, i) =>
@@ -53,11 +56,18 @@ public static class ClassReportExport
                 row.Add(XlsxCell.Num(x.r.Total));   // Review T13: chưa có điểm → ô trống (giống API), cột chỉ chứa số
                 row.Add(XlsxCell.Num(x.r.PassedCount));
                 row.Add(XlsxCell.Str(x.r.Group switch { ClassRanking.Top => "Top", ClassRanking.Bottom => "Bottom", _ => "—" }));
+                if (integrity != null)
+                {
+                    var seen = integrity.GetValueOrDefault(x.m.UserId);
+                    row.Add(XlsxCell.Str(seen is { FlaggedAttempts: > 0 } ? $"Cần xem ({seen.FlaggedAttempts} lượt)" : ""));
+                    row.Add(XlsxCell.Num(seen?.TabSwitches ?? 0));
+                }
                 return (IReadOnlyList<XlsxCell>)row;
             }).ToList();
         var rankingWidths = new List<double> { 6, 7, 22, 26, 30, 14, 12 };
         rankingWidths.AddRange(counted.Select(_ => 18d));
         rankingWidths.AddRange([18, 11, 9]);
+        if (integrity != null) rankingWidths.AddRange([18, 14]);
 
         // 2. Theo chương
         var chapterRows = report.Chapters.Select(c => (IReadOnlyList<XlsxCell>)new[]

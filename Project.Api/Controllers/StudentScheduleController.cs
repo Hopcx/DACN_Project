@@ -59,7 +59,8 @@ public class StudentScheduleController : ControllerBase
             !x.Schedule.IsTimeUtc ? "unknown" : serverNow < x.Schedule.StartTime ? "upcoming" :
                 serverNow < x.Schedule.EndTime ? "open" : "ended",
             last?.Id, last == null ? null : last.State == "inProgress" && serverNow >= last.DeadlineUtc ? "timedOut" : last.State,
-            x.ExamName, x.ClassNames, x.NumberOfRepeat, usedBySchedule.GetValueOrDefault(x.Schedule.Id));
+            x.ExamName, x.ClassNames, x.NumberOfRepeat, usedBySchedule.GetValueOrDefault(x.Schedule.Id),
+            x.Schedule.SecurityLevel);   // To-be T25
         }).ToList();
         return Ok(ApiResponse<List<StudentScheduleDto>>.Ok(result));
     }
@@ -68,4 +69,5 @@ public class StudentScheduleController : ControllerBase
 public record StudentScheduleDto(int Id, string? Title, DateTime StartTime, DateTime EndTime,
     string TimeZoneStatus, byte? Status, int? RoomId, string? RoomName, string? SubjectName,
     DateTime ServerNow, string ScheduleState, Guid? LatestAttemptId, string? LatestAttemptState,
-    string ExamName, IReadOnlyList<string> ClassNames, int NumberOfRepeat, int UsedAttempts);
+    string ExamName, IReadOnlyList<string> ClassNames, int NumberOfRepeat, int UsedAttempts,
+    byte SecurityLevel = 0);   // To-be T25: 0 Thường, 1 Phòng máy

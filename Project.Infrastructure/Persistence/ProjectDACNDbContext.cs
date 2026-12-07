@@ -32,6 +32,7 @@ namespace Project.Infrastructure.Persistence
         public virtual DbSet<DoingExam> DoingExams { get; set; }
         public DbSet<ExamAttempt> ExamAttempts { get; set; }
         public DbSet<AttemptVisibilityEvent> AttemptVisibilityEvents { get; set; }
+        public DbSet<AttemptIntegrityEvent> AttemptIntegrityEvents { get; set; }   // To-be T25
         public DbSet<ExamAttemptSubmission> ExamAttemptSubmissions { get; set; }
         public DbSet<LegacyImportBatch> LegacyImportBatches { get; set; }
         public DbSet<LegacyUserMap> LegacyUserMaps { get; set; }

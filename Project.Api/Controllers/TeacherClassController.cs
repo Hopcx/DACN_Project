@@ -258,7 +258,16 @@ public class TeacherClassController : ControllerBase
         var items = (await _items.LoadClassAsync(classId, null, ct, report.Ranking, useCache: false)).View;
         // To-be T24: sheet "Hiểu sai thường gặp" (mọi lịch được tính, cùng dữ liệu xếp hạng)
         var misconceptions = (await _misconceptions.LoadClassAsync(classId, null, ct, report.Ranking)).View;
-        var bytes = XlsxWriter.Write(ClassReportExport.Build(report, new ClassReportExportInfo(cls.Name, cls.ClassCode, cls.Subject, exporter, now), items, misconceptions));
+        // To-be T25 (Q25-10 a): cột "Cần xem" + "Số lần rời tab" trên đúng các lượt được tính xếp hạng
+        var chosen = report.Ranking.ChosenAttempts.ToList();
+        var chosenIds = chosen.Select(x => x.Value).ToList();
+        var flagged = await _db.ExamAttempts.AsNoTracking().Where(x => chosenIds.Contains(x.Id))
+            .Select(x => new { x.Id, Flagged = x.IntegrityFlags != null,
+                Tabs = _db.AttemptVisibilityEvents.Count(v => v.AttemptId == x.Id && v.IsCounted) })
+            .ToDictionaryAsync(x => x.Id, ct);
+        var integrity = chosen.GroupBy(x => x.Key.UserId).ToDictionary(g => g.Key, g => new RankingIntegrity(
+            g.Count(x => flagged.GetValueOrDefault(x.Value)?.Flagged == true), g.Sum(x => flagged.GetValueOrDefault(x.Value)?.Tabs ?? 0)));
+        var bytes = XlsxWriter.Write(ClassReportExport.Build(report, new ClassReportExportInfo(cls.Name, cls.ClassCode, cls.Subject, exporter, now), items, misconceptions, integrity));
         if (bytes.Length > MaxReportBytes) return Conflict(ApiResponse<string>.Fail("EXPORT_TOO_LARGE"));
         var students = report.Ranking.Members.Count;
         _audit.Add(User, "class.report.export", "Class", classId.ToString(),

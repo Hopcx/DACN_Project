@@ -57,6 +57,8 @@ namespace Project.Api.Controllers
                 return BadRequest(ApiResponse<string>.Fail("Bài thi không tồn tại hoặc đã ngừng hoạt động"));
             if (dto.RoomId.HasValue && !await _db.Rooms.AnyAsync(x => x.Id == dto.RoomId.Value))
                 return BadRequest(ApiResponse<string>.Fail("Phòng thi không tồn tại"));
+            if (dto.SecurityLevel.HasValue && !Project.Application.Services.IntegrityRules.IsLevel(dto.SecurityLevel))   // To-be T25
+                return BadRequest(ApiResponse<string>.Fail("Mức bảo mật chỉ nhận 0 (Thường) hoặc 1 (Phòng máy)"));
             if (dto.SubjectId.HasValue && !await _db.Subjects.AnyAsync(x => x.Id == dto.SubjectId.Value))
                 return BadRequest(ApiResponse<string>.Fail("Môn học không tồn tại"));
             if (dto.SubjectId.HasValue && !await _db.Exams.AnyAsync(x => x.Id == dto.ExamId && x.SubjectId == dto.SubjectId.Value))
@@ -104,7 +106,7 @@ namespace Project.Api.Controllers
                 return Conflict(ApiResponse<string>.Fail("Phòng đã có lịch thi giao nhau"));
             var schedule = new ExamSchedule { ExamId = dto.ExamId, Title = dto.Title,
                 StartTime = dto.StartTime, EndTime = dto.EndTime, Description = dto.Description,
-                Status = dto.Status, SubjectId = dto.SubjectId, RoomId = dto.RoomId,
+                Status = dto.Status, SubjectId = dto.SubjectId, RoomId = dto.RoomId, SecurityLevel = dto.SecurityLevel ?? 0,
                 CreatedAt = DateTime.UtcNow, IsTimeUtc = true };
             _db.ExamSchedules.Add(schedule);
             await _db.SaveChangesAsync();
@@ -126,7 +128,8 @@ namespace Project.Api.Controllers
                 return Conflict(ApiResponse<string>.Fail("Lịch cũ chưa xác định múi giờ; hãy tạo lịch mới"));
             if (await _guard.HasAttemptsAsync(id) &&
                 (schedule.StartTime != dto.StartTime || schedule.EndTime != dto.EndTime ||
-                 schedule.ExamId != dto.ExamId || schedule.RoomId != dto.RoomId || dto.Status == 255))
+                 schedule.ExamId != dto.ExamId || schedule.RoomId != dto.RoomId || dto.Status == 255 ||
+                 (dto.SecurityLevel.HasValue && dto.SecurityLevel.Value != schedule.SecurityLevel)))   // To-be T25: mức bảo mật khóa khi đã có lượt
                 return Conflict(ApiResponse<string>.Fail("Lịch đã có lượt thi hoặc bài nộp; hãy tạo lịch mới"));
             var classIds = await _db.ClassExamSchedules.Where(x => x.ExamScheduleId == id)
                 .Select(x => x.ClassId).ToListAsync();
@@ -144,6 +147,7 @@ namespace Project.Api.Controllers
             schedule.StartTime = dto.StartTime; schedule.EndTime = dto.EndTime;
             schedule.Description = dto.Description; schedule.Status = dto.Status;
             schedule.SubjectId = dto.SubjectId; schedule.RoomId = dto.RoomId;
+            if (dto.SecurityLevel.HasValue) schedule.SecurityLevel = dto.SecurityLevel.Value;   // To-be T25
             schedule.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -173,7 +177,7 @@ namespace Project.Api.Controllers
           StartTime = x.IsTimeUtc ? DateTime.SpecifyKind(x.StartTime, DateTimeKind.Utc) : x.StartTime,
           EndTime = x.IsTimeUtc ? DateTime.SpecifyKind(x.EndTime, DateTimeKind.Utc) : x.EndTime,
           TimeZoneStatus = x.IsTimeUtc ? "utc" : "unknown", HasAttempts = hasAttempts,
-          Description = x.Description, Status = x.Status, SubjectId = x.SubjectId, RoomId = x.RoomId };
+          Description = x.Description, Status = x.Status, SubjectId = x.SubjectId, RoomId = x.RoomId, SecurityLevel = x.SecurityLevel };
     }
 
     public record ScheduleClassOptionDto(int Id, string Name, string ClassCode);

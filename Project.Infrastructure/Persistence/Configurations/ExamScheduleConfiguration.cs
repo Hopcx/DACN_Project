@@ -15,6 +15,7 @@ namespace Project.Infrastructure.Persistence.Configurations
         public void Configure(EntityTypeBuilder<ExamSchedule> entity)
         {
             entity.Property(e => e.IsTimeUtc).HasDefaultValue(false);
+            entity.Property(e => e.SecurityLevel).HasDefaultValue((byte)0);   // To-be T25
             entity.HasIndex(e => e.ExamId);
             entity.HasIndex(e => e.RoomId);
             entity.HasIndex(e => e.SubjectId);

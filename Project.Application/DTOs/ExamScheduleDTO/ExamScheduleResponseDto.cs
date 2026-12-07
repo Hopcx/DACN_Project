@@ -15,5 +15,6 @@ namespace Project.Application.DTOs.ExamScheduleDTO
         public byte? Status { get; set; }
         public int? SubjectId { get; set; }
         public int? RoomId { get; set; }
+        public byte SecurityLevel { get; set; }   // To-be T25
     }
 }
