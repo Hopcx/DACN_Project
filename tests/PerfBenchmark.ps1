@@ -144,7 +144,7 @@ SELECT CONCAT(@s,'|',(SELECT Id FROM dbo.Classes WHERE ClassCode=N'PF1-$tag'));
         $children = @($qIds[(100 + ($i - 1) * 3)..(102 + ($i - 1) * 3)])
         $g = Call 'POST' '/web/question-groups' $examinerToken @{ subjectId = $subject; title = "PF đoạn $i $tag"; content = ('Đọc đoạn văn sau. ' * 40); questionIds = $children }
         if ($g.status -ne 201) { throw "group ${i}: $($g.status) $($g.body.message)" }
-        Expect (Call 'POST' "/web/question-groups/$($g.body.data.id)/media" $examinerToken @{ mediaId = $media[-1] }).status 200 "group media $i"
+        Expect (Call 'POST' "/web/question-groups/$($g.body.data.id)/media" $examinerToken @{ mediaId = $media[-1]; altText = 'QA mo ta anh' }).status 200 "group media $i"
     }
     $mediaValues = ((0..79) | ForEach-Object { "($($qIds[199 + $_]),'$($media[$_ % 20])',1)" }) -join ','
     Sql "INSERT dbo.QuestionMedia(QuestionId,MediaId,SortOrder) VALUES $mediaValues;

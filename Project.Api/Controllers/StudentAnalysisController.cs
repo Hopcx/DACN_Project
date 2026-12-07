@@ -43,6 +43,8 @@ public sealed class StudentAnalysisController : ControllerBase
             (o.SourceKind != "exam" || _db.ExamAttempts.Any(a => a.Id == o.SourceId && a.UserId == userId && a.AllowViewResult &&
                 a.Submission != null && a.Submission.VoidedAtUtc == null &&
                 _db.ExamSchedules.Any(s => s.Id == a.ExamScheduleId && s.IsTimeUtc && s.EndTime <= now) &&
+                // To-be T26: không còn lượt được gia hạn đang làm sau giờ đóng lịch
+                !_db.ExamAttempts.Any(o => o.ExamScheduleId == a.ExamScheduleId && o.State == "inProgress" && o.DeadlineUtc > now) &&
                 // Review T11: cùng điều kiện Owned của review — còn là thành viên đã duyệt của lớp đang hoạt động
                 _db.ClassExamSchedules.Any(link => link.ExamScheduleId == a.ExamScheduleId && link.Class.Status == 1 &&
                     link.Class.ClassUsers.Any(member => member.UserId == userId && member.Status == 1)))));

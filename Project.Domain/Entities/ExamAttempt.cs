@@ -24,6 +24,9 @@ public class ExamAttempt
     public string? IntegrityFlags { get; set; }
     public int ClientEventCount { get; set; }
     public int ClientEventOverflow { get; set; }
+    // To-be T26: mức gia hạn (%) chụp lúc mở bài (Q26-4 a) và tổng phút giáo viên cộng thêm khi có sự cố (Q26-5 a, ≤ 120)
+    public int ExtraTimePercent { get; set; }
+    public int ExtraMinutesGranted { get; set; }
     public ExamAttemptSubmission? Submission { get; set; }
 }
 

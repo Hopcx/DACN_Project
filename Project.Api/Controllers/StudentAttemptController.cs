@@ -128,6 +128,8 @@ public class StudentAttemptController : ControllerBase
             sessionKey, securityLevel,
             examName = Snapshot(row).ExamName,
             serverNow = now, deadline = Utc(row.DeadlineUtc), revision = row.Revision,
+            // To-be T26: mức gia hạn đã chụp + tổng phút được cộng khi có sự cố
+            extraTimePercent = row.ExtraTimePercent, extraMinutesGranted = row.ExtraMinutesGranted,
             // To-be T15: media kèm URL ký cho chính học viên, chỉ khi còn đang làm (QT15-2)
             questions = finished ? Array.Empty<AttemptQuestionDto>() : AttemptSnapshotFactory.ForStudent(Snapshot(row), MediaUrlFactory.For(_media, row.UserId)),
             // To-be T18: đoạn dùng chung, cùng điều kiện với câu hỏi (chỉ khi còn đang làm)
@@ -167,6 +169,7 @@ public class StudentAttemptController : ControllerBase
         else if (state != null) query = query.Where(x => x.State == state &&
             (x.Submission == null || x.Submission.VoidedAtUtc == null));
         var totalCount = await query.CountAsync();
+        var now = DateTime.UtcNow;
         var rows = await (from attempt in query
             join schedule in _db.ExamSchedules.AsNoTracking() on attempt.ExamScheduleId equals schedule.Id
             join exam in _db.Exams.AsNoTracking() on attempt.ExamId equals exam.Id
@@ -175,6 +178,9 @@ public class StudentAttemptController : ControllerBase
                 attempt.Id, attempt.ExamScheduleId, attempt.ExamId,
                 ExamName = exam.Name, ScheduleTitle = schedule.Title,
                 exam.NumberOfRepeat, ScheduleEndUtc = schedule.EndTime, ScheduleIsUtc = schedule.IsTimeUtc,
+                // To-be T26 (Q26-3 a): còn lượt được gia hạn đang làm quá giờ đóng lịch → chưa mở xem lại
+                LiveExtended = _db.ExamAttempts.Any(other => other.ExamScheduleId == attempt.ExamScheduleId &&
+                    other.State == "inProgress" && other.DeadlineUtc > now),
                 // Thứ tự lượt trong cùng lịch (1-based), cùng cách đếm NumberOfRepeat khi Start.
                 AttemptNumber = _db.ExamAttempts.Count(other => other.UserId == attempt.UserId &&
                     other.ExamScheduleId == attempt.ExamScheduleId && other.StartedAtUtc <= attempt.StartedAtUtc),
@@ -186,14 +192,13 @@ public class StudentAttemptController : ControllerBase
                 TimeTakenSeconds = attempt.Submission == null ? (long?)null : attempt.Submission.TimeTakenSeconds,
                 VoidedAtUtc = attempt.Submission == null ? (DateTime?)null : attempt.Submission.VoidedAtUtc
             }).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var now = DateTime.UtcNow;
         var items = rows.Select(x => new {
             attemptId = x.Id, scheduleId = x.ExamScheduleId, examId = x.ExamId,
             examName = x.ExamName, scheduleTitle = x.ScheduleTitle,
             attemptNumber = x.AttemptNumber, numberOfRepeat = x.NumberOfRepeat,
             // Cùng điều kiện với GET review: đã chốt, chưa hủy, được xem kết quả, lịch UTC đã kết thúc.
             reviewAvailable = !x.VoidedAtUtc.HasValue && x.AllowViewResult && x.TotalMark.HasValue &&
-                x.State != "inProgress" && x.ScheduleIsUtc && now >= Utc(x.ScheduleEndUtc),
+                x.State != "inProgress" && x.ScheduleIsUtc && now >= Utc(x.ScheduleEndUtc) && !x.LiveExtended,
             state = x.VoidedAtUtc.HasValue ? "voided" : x.State,
             pendingFinalization = x.State == "inProgress" && AttemptTiming.IsExpired(now, x.DeadlineUtc),
             startedAt = Utc(x.StartedAtUtc), deadline = Utc(x.DeadlineUtc),
@@ -218,7 +223,9 @@ public class StudentAttemptController : ControllerBase
             return Conflict(ApiResponse<string>.Fail("ATTEMPT_NOT_FINALIZED"));
         if (!row.AllowViewResult) return StatusCode(403, ApiResponse<string>.Fail("RESULT_NOT_RELEASED"));
         var schedule = await _db.ExamSchedules.AsNoTracking().FirstAsync(x => x.Id == row.ExamScheduleId);
-        if (!schedule.IsTimeUtc || DateTime.UtcNow < Utc(schedule.EndTime))
+        var reviewNow = DateTime.UtcNow;
+        // To-be T26 (Q26-3 a): học viên được gia hạn có thể còn làm sau giờ đóng lịch — chờ tới khi không còn lượt nào đang làm
+        if (!schedule.IsTimeUtc || reviewNow < Utc(schedule.EndTime) || await AttemptAccommodation.LiveAfterAsync(_db, schedule.Id, reviewNow))
             return StatusCode(403, ApiResponse<string>.Fail("REVIEW_NOT_RELEASED"));
         var snapshot = Snapshot(row);
         var answers = JsonSerializer.Deserialize<List<AttemptAnswerDto>>(row.Submission.AnswersJson, Json)
@@ -331,11 +338,13 @@ public class StudentAttemptController : ControllerBase
             AttemptScoring.ValidateConfiguration(snapshot, schedule.Exam.PassMark);
         }
         catch (ArgumentException) { return Deny("EXAM_CONFIGURATION_INVALID"); }
-        var deadline = AttemptTiming.Deadline(now, schedule.Exam.Duration, Utc(schedule.EndTime));
+        // To-be T26 (Q26-3/4 a): chụp mức gia hạn hiện tại vào lượt; hạn nộp có thể quá giờ đóng lịch đúng phần cộng thêm
+        var extraPercent = await AttemptAccommodation.PercentAsync(_db, userId.Value);
+        var deadline = AttemptTiming.Deadline(now, schedule.Exam.Duration, Utc(schedule.EndTime), extraPercent);
         var row = new ExamAttempt {
             Id = Guid.NewGuid(), UserId = userId.Value, ExamScheduleId = scheduleId,
             ExamId = schedule.ExamId, ExamDetailId = snapshot.ExamDetailId,
-            StartedAtUtc = now, DeadlineUtc = deadline, Revision = 0,
+            StartedAtUtc = now, DeadlineUtc = deadline, Revision = 0, ExtraTimePercent = extraPercent,
             SnapshotJson = JsonSerializer.Serialize(snapshot, Json),
             PassMark = schedule.Exam.PassMark,
             AllowViewResult = schedule.Exam.AllowViewResult == true
@@ -462,7 +471,9 @@ public class StudentAttemptController : ControllerBase
         }
         if (affectsFlags) await IntegrityLog.RefreshFlagsAsync(_db, row, _integrity.Thresholds);   // blur/copy/online… không đổi cờ
         await _db.SaveChangesAsync(); await tx.CommitAsync();
-        return Ok(ApiResponse<object>.Ok(new { accepted, duplicate, ignored, overflow }));
+        // To-be T26 (Q26-5 a): trả hạn nộp hiện tại để đồng hồ nhận phần cộng giờ trong ≤ 30 giây
+        return Ok(ApiResponse<object>.Ok(new { accepted, duplicate, ignored, overflow,
+            deadline = Utc(row.DeadlineUtc), extraMinutesGranted = row.ExtraMinutesGranted }));
     }
 
     [HttpPut("{id:guid}/answers")]

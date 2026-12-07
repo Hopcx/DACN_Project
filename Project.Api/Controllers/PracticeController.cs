@@ -156,6 +156,7 @@ public class PracticeController : ControllerBase
             createdAtUtc = Utc(row.CreatedAtUtc), finishedAtUtc = Utc(row.FinishedAtUtc),
             // To-be T9: đồng hồ Thi thử chạy theo máy chủ
             deadlineUtc = Utc(row.DeadlineUtc), serverNow = DateTime.UtcNow, durationMinutes = DurationOf(row),
+            extraTimePercent = row.ExtraTimePercent,   // To-be T26
             criteria = JsonSerializer.Deserialize<JsonElement>(row.CriteriaJson),
             // Không có đáp án đúng, điểm hay lời giải trong DTO làm bài
             questions = AttemptSnapshotFactory.ForStudent(snapshot, MediaUrlFactory.For(_media, row.UserId)), answers = draft,
@@ -278,6 +279,7 @@ public class PracticeController : ControllerBase
         var picked = chosen.SelectMany(x => x).ToList();
         if (!await AttachMediaAsync(picked)) { await tx.CommitAsync(); return Conflict(ApiResponse<string>.Fail("QUESTION_GROUPS_CHANGED")); }
         var row = NewSession(userId.Value, criteria.SubjectId, criteria.RevealMode, criteria.Kind, criteria.DurationMinutes, criteria, null, picked, criteria.Cbm);
+        await ApplyAccommodationAsync(row);   // To-be T26
         _db.PracticeSessions.Add(row);
         await MediaReferenceWriter.AddFromJsonAsync(_db, "practice", row.Id, row.SnapshotJson);   // To-be T15
         await _db.SaveChangesAsync(); await tx.CommitAsync();
@@ -391,6 +393,17 @@ public class PracticeController : ControllerBase
         await MediaReferenceWriter.AddFromJsonAsync(_db, "practice", row.Id, row.SnapshotJson);   // To-be T15
         await _db.SaveChangesAsync(); await tx.CommitAsync();
         return StatusCode(201, ApiResponse<object>.Ok(await StateAsync(row)));
+    }
+
+    /// <summary>To-be T26 (Q26-7 a): thi thử có hạn nộp → nhân thời lượng theo hồ sơ gia hạn hiện tại của học viên.</summary>
+    private async Task ApplyAccommodationAsync(PracticeSession row)
+    {
+        if (row.DeadlineUtc == null) return;
+        var percent = await _db.StudentAccommodations.Where(x => x.UserId == row.UserId).Select(x => x.ExtraTimePercent).FirstOrDefaultAsync();
+        var duration = DurationOf(row);
+        if (percent == 0 || duration is not > 0) return;
+        row.ExtraTimePercent = percent;
+        row.DeadlineUtc = PracticeTiming.Deadline(row.CreatedAtUtc, duration.Value + AttemptTiming.ExtraMinutes(duration.Value, percent));
     }
 
     private static PracticeSession NewSession(Guid userId, int subjectId, string revealMode, string kind, int? durationMinutes,
@@ -630,6 +643,7 @@ public class PracticeController : ControllerBase
         var row = NewSession(userId.Value, source.SubjectId, source.RevealMode, source.Kind,
             source.Kind == PracticeSnapshotFactory.KindMock ? DurationOf(source) ?? PracticeTiming.SuggestedMinutes(picked.Count) : null,
             null, source.Id, picked, PracticeSnapshotFactory.IsCbm(source.CriteriaJson));   // T23: giữ CBM khi làm lại
+        await ApplyAccommodationAsync(row);   // To-be T26
         _db.PracticeSessions.Add(row);
         await MediaReferenceWriter.AddFromJsonAsync(_db, "practice", row.Id, row.SnapshotJson);   // To-be T15
         await _db.SaveChangesAsync(); await tx.CommitAsync();

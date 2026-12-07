@@ -73,7 +73,13 @@ internal static class IntegritySmoke
               !IntegrityRules.SessionMatches(hash, null) && !IntegrityRules.SessionMatches(null, key), "Session match.");
         Check(IntegrityRules.NewSessionKey() != key, "Keys are random.");
         Check(IntegrityRules.IsLevel(0) && IntegrityRules.IsLevel(1) && !IntegrityRules.IsLevel(2) && !IntegrityRules.IsLevel(null), "Levels 0/1.");
-        Check(IntegrityRules.Detail(new { text = new string('x', 900) })!.Length == 500, "Detail capped at 500.");
+        Check(IntegrityRules.Detail(new { text = new string('x', 900) })!.Length <= 500, "Detail capped at 500.");
+        // Review T26 #3: chữ Việt giữ nguyên; lý do dài bị rút ngắn nhưng JSON vẫn đọc được, giữ số phút
+        var longReason = IntegrityRules.Detail(new { minutes = 10, reason = string.Concat(Enumerable.Repeat("Mất điện phòng thi ", 40)), total = 25 })!;
+        using (var doc = System.Text.Json.JsonDocument.Parse(longReason))
+            Check(longReason.Length <= 500 && doc.RootElement.GetProperty("minutes").GetInt32() == 10 && doc.RootElement.GetProperty("total").GetInt32() == 25
+                  && doc.RootElement.GetProperty("reason").GetString()!.EndsWith("…"), "Long reason trimmed, JSON valid.");
+        Check(IntegrityRules.Detail(new { reason = "Mất điện" }) == "{\"reason\":\"Mất điện\"}", "Vietnamese kept unescaped.");
         Console.WriteLine("INTEGRITY_FLAGS_CIDR_SESSION_KEY=PASS (isolated; no SQL/API)");
     }
 }

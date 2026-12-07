@@ -27,6 +27,7 @@ public class QuestionGroupMedia
     public int GroupId { get; set; }
     public Guid MediaId { get; set; }
     public int SortOrder { get; set; }
+    public string? AltText { get; set; }   // To-be T26 (Q26-9 a): như QuestionMedia.AltText
 
     public virtual QuestionGroup Group { get; set; } = null!;
     public virtual MediaFile Media { get; set; } = null!;

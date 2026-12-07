@@ -129,9 +129,9 @@ SELECT CONCAT(@s,'|',@s2,'|',@list,@q);
     $up = Call 'POST' '/web/media' $tokenE $null @{ file = Get-Item $pngPath }
     if ($up.status -notin 200, 201) { throw "upload $($up.status)" }
     $mediaId = $up.body.data.id
-    $att = Call 'POST' "/web/question-groups/$groupId/media" $tokenE @{ mediaId = $mediaId }
+    $att = Call 'POST' "/web/question-groups/$groupId/media" $tokenE @{ mediaId = $mediaId; altText = 'QA mo ta anh' }
     Expect "$($att.status)|$(@($att.body.data.media).Count)" '200|1' 'attach group media'
-    Expect (Call 'POST' "/web/question-groups/$groupId/media" $tokenE @{ mediaId = $mediaId }).body.message 'MEDIA_ALREADY_ATTACHED' 'attach twice'
+    Expect (Call 'POST' "/web/question-groups/$groupId/media" $tokenE @{ mediaId = $mediaId; altText = 'QA mo ta anh' }).body.message 'MEDIA_ALREADY_ATTACHED' 'attach twice'
     $re = Call 'PUT' "/web/question-groups/$groupId" $tokenE (GroupBody @($q[2], $q[0], $q[1]))
     Expect "$($re.status)|$(@($re.body.data.questions | ForEach-Object { "$($_.id):$($_.order)" }) -join ',')" "200|$($q[2]):1,$($q[0]):2,$($q[1]):3" 'reorder group'
     $list = (Call 'GET' "/web/questions?subjectId=$subject" $tokenE).body.data

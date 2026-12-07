@@ -37,7 +37,7 @@ namespace Project.Infrastructure.Persistence.Repositories
         private IQueryable<Question> Filtered(string? textSearch, int? subjectId, int? questionTypeId, int? questionLevelId,
             int? chapterId, IReadOnlyCollection<int>? tagIds)
         {
-            var query = _context.Questions.Include(x => x.Answers).Include(x => x.QuestionTags).Include(x => x.QuestionMedia).Include(x => x.Group).AsSplitQuery().AsNoTracking().AsQueryable();
+            var query = _context.Questions.Include(x => x.Answers).Include(x => x.QuestionTags).Include(x => x.QuestionMedia).ThenInclude(x => x.Media).Include(x => x.Group).AsSplitQuery().AsNoTracking().AsQueryable();
             if (chapterId.HasValue) query = query.Where(x => x.ChapterId == chapterId.Value);
             if (tagIds is { Count: > 0 })
             {
@@ -66,7 +66,7 @@ namespace Project.Infrastructure.Persistence.Repositories
 
         public async Task<Question> GetQuestionByIdAsync(int id)
         {
-            var question = await _context.Questions.Include(x => x.Answers).Include(x => x.QuestionTags).Include(x => x.QuestionMedia).Include(x => x.Group).AsSplitQuery()
+            var question = await _context.Questions.Include(x => x.Answers).Include(x => x.QuestionTags).Include(x => x.QuestionMedia).ThenInclude(x => x.Media).Include(x => x.Group).AsSplitQuery()
                 .AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (question != null)
                 question.IsUsedInExam = await _context.ExamDetailQuestions.AnyAsync(x => x.QuestionId == id);

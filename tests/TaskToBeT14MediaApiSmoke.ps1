@@ -128,14 +128,14 @@ SELECT CONCAT(@s,'|',@q,'|',@locked);
 
     Write-Output '== Gắn vào câu hỏi'
     $base = "/web/questions/$q/media"
-    foreach ($k in 'png', 'jpg', 'mp3') { Expect (Call 'POST' $base $token @{ mediaId = $up[$k].id }).status 200 "attach $k" }
-    Expect (Call 'POST' $base $token @{ mediaId = $up.png.id }).body.message 'MEDIA_ALREADY_ATTACHED' 'attach twice'
-    Expect (Call 'POST' $base $token @{ mediaId = $up.mp3b.id }).body.message 'MEDIA_AUDIO_LIMIT_REACHED' 'second audio'
-    foreach ($k in 'png2', 'png3') { Expect (Call 'POST' $base $token @{ mediaId = $up[$k].id }).status 200 "attach $k" }
-    Expect (Call 'POST' $base $token @{ mediaId = $up.png4.id }).body.message 'MEDIA_LIMIT_REACHED' 'sixth media'
-    Expect (Call 'POST' "/web/questions/$locked/media" $token @{ mediaId = $up.png.id }).body.message 'QUESTION_LOCKED' 'question in exam locked'
-    Expect (Call 'POST' $base $token @{ mediaId = [Guid]::NewGuid() }).status 404 'unknown media'
-    Expect (Call 'POST' $base $teacherToken @{ mediaId = $up.png4.id }).status 403 'teacher cannot attach'
+    foreach ($k in 'png', 'jpg', 'mp3') { Expect (Call 'POST' $base $token @{ mediaId = $up[$k].id; altText = 'QA mo ta anh' }).status 200 "attach $k" }
+    Expect (Call 'POST' $base $token @{ mediaId = $up.png.id; altText = 'QA mo ta anh' }).body.message 'MEDIA_ALREADY_ATTACHED' 'attach twice'
+    Expect (Call 'POST' $base $token @{ mediaId = $up.mp3b.id; altText = 'QA mo ta anh' }).body.message 'MEDIA_AUDIO_LIMIT_REACHED' 'second audio'
+    foreach ($k in 'png2', 'png3') { Expect (Call 'POST' $base $token @{ mediaId = $up[$k].id; altText = 'QA mo ta anh' }).status 200 "attach $k" }
+    Expect (Call 'POST' $base $token @{ mediaId = $up.png4.id; altText = 'QA mo ta anh' }).body.message 'MEDIA_LIMIT_REACHED' 'sixth media'
+    Expect (Call 'POST' "/web/questions/$locked/media" $token @{ mediaId = $up.png.id; altText = 'QA mo ta anh' }).body.message 'QUESTION_LOCKED' 'question in exam locked'
+    Expect (Call 'POST' $base $token @{ mediaId = [Guid]::NewGuid(); altText = 'QA mo ta anh' }).status 404 'unknown media'
+    Expect (Call 'POST' $base $teacherToken @{ mediaId = $up.png4.id; altText = 'QA mo ta anh' }).status 403 'teacher cannot attach'
     $view = (Call 'GET' $base $token).body.data; $list = $view.items
     Expect $view.locked False 'free question not locked'
     Expect (@($list | ForEach-Object { $_.kind }) -join ',') 'image,image,audio,image,image' 'ordered list'
@@ -148,7 +148,7 @@ SELECT CONCAT(@s,'|',@q,'|',@locked);
     Expect (Call 'GET' "/web/questions/$locked/media" $token).body.data.locked True 'locked flag in list'
     Expect (Call 'DELETE' "/web/questions/$locked/media/$($up.png4.id)" $token).body.message 'QUESTION_LOCKED' 'detach on locked question'
     Sql "UPDATE dbo.Questions SET Status=255 WHERE Id=$locked;" | Out-Null
-    Expect (Call 'POST' "/web/questions/$locked/media" $token @{ mediaId = $up.png2.id }).status 404 'deleted question'
+    Expect (Call 'POST' "/web/questions/$locked/media" $token @{ mediaId = $up.png2.id; altText = 'QA mo ta anh' }).status 404 'deleted question'
     # Review T14: gắn đồng thời trên cùng câu → không có 500 (khóa dòng câu hỏi, chạy lần lượt)
     $q2 = [int](Sql "INSERT dbo.Questions(Content,CreatedDate,Status,SubjectId,QuestionTypeId) VALUES (N'T14 câu song song $tag',SYSUTCDATETIME(),1,$subject,2); SELECT SCOPE_IDENTITY();")
     $jobs = @('png', 'png2', 'png3', 'png4', 'jpg', 'mp3', 'mp3b') | ForEach-Object {
@@ -156,7 +156,7 @@ SELECT CONCAT(@s,'|',@q,'|',@locked);
         Start-ThreadJob -ArgumentList $BaseUrl, $token, $q2, $mid -ScriptBlock {
             param($b, $tk, $qid, $m)
             (Invoke-WebRequest "$b/web/questions/$qid/media" -Method Post -SkipCertificateCheck -SkipHttpErrorCheck -ContentType 'application/json' `
-                -Headers @{ Authorization = "Bearer $tk" } -Body (@{ mediaId = $m } | ConvertTo-Json)).StatusCode
+                -Headers @{ Authorization = "Bearer $tk" } -Body (@{ mediaId = $m; altText = 'QA mo ta anh' } | ConvertTo-Json)).StatusCode
         }
     }
     $codes = @($jobs | Wait-Job | Receive-Job); $jobs | Remove-Job

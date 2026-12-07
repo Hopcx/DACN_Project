@@ -24,6 +24,7 @@ public class PracticeSessionConfiguration : IEntityTypeConfiguration<PracticeSes
         entity.Property(x => x.SnapshotJson).HasColumnType("nvarchar(max)").IsRequired();
         entity.Property(x => x.DraftJson).HasColumnType("nvarchar(max)").IsRequired();
         entity.Property(x => x.CheckedJson).HasColumnType("nvarchar(max)").IsRequired().HasDefaultValue("[]");
+        entity.Property(x => x.ExtraTimePercent).HasDefaultValue(0);   // To-be T26
         entity.Property(x => x.Score).HasPrecision(9, 2);   // To-be T21
         entity.Property(x => x.CbmScore).HasPrecision(9, 2);   // To-be T23
         entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });

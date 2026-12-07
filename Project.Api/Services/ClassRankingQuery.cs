@@ -42,14 +42,16 @@ public sealed class ClassRankingQuery
                 ExamAllows = x.ExamSchedule.Exam.AllowViewResult == true,
                 // Review T10 (QT10-1): chỉ xét lượt đã chốt, chưa hủy; lượt đang làm/đã hủy không chặn lịch.
                 HiddenAttempt = _db.ExamAttempts.Any(a => a.ExamScheduleId == x.ExamScheduleId && !a.AllowViewResult &&
-                    (a.State == "submitted" || a.State == "timedOut") && a.Submission != null && a.Submission.VoidedAtUtc == null)
+                    (a.State == "submitted" || a.State == "timedOut") && a.Submission != null && a.Submission.VoidedAtUtc == null),
+                // To-be T26 (Q26-3 a): lượt được gia hạn còn làm sau giờ đóng lịch → lịch chưa kết thúc
+                LiveExtended = _db.ExamAttempts.Any(a => a.ExamScheduleId == x.ExamScheduleId && a.State == "inProgress" && a.DeadlineUtc > now)
             }).ToListAsync(ct);
         var schedules = rows.GroupBy(x => x.Id).Select(g => g.First())
             .Select(x =>
             {
                 var reason = x.Status != 1 ? "inactive"
                     : !x.IsTimeUtc ? "unknownTimeZone"
-                    : now < Utc(x.EndTime) ? "notEnded"
+                    : now < Utc(x.EndTime) || x.LiveExtended ? "notEnded"
                     : !x.ExamAllows || x.HiddenAttempt ? "resultNotReleased"
                     : null;
                 return new RankingSchedule(x.Id, x.Title, x.ExamName, Utc(x.StartTime), Utc(x.EndTime), x.IsTimeUtc, reason == null, reason);

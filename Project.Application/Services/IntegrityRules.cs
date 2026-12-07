@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Project.Application.Services;
 
@@ -59,7 +61,8 @@ public static class IntegrityRules
 
     // Phía server
     public static readonly IReadOnlySet<string> ServerKinds = new HashSet<string>(StringComparer.Ordinal)
-        { "start", "otherDevice", "rebound", "ipChanged", "ipBlocked", "save", "submitted", "timedOut", "voided", "voidRequested" };
+        { "start", "otherDevice", "rebound", "ipChanged", "ipBlocked", "save", "submitted", "timedOut", "voided", "voidRequested",
+          "timeExtended" };   // To-be T26: cộng giờ khi có sự cố
 
     // Thứ tự cờ cố định (hiển thị, lọc)
     /// <summary>Loại sự kiện có thể đổi cờ (ngoài bộ đếm rời tab ở bảng cũ) — chỉ những loại này mới cần tính lại cờ.</summary>
@@ -123,12 +126,37 @@ public static class IntegrityRules
         return new ClientIntegrityEvent(eventId, kind, at, detail);
     }
 
-    /// <summary>Chi tiết sự kiện server (cắt ≤ 500 ký tự).</summary>
+    // Review T26 #3: không đổi chữ Việt thành mã thoát Unicode (6 ký tự/chữ) — chi tiết chỉ lưu DB và hiển thị dạng văn bản
+    private static readonly JsonSerializerOptions DetailJson = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>
+    /// Chi tiết sự kiện server: luôn là JSON hợp lệ ≤ 500 ký tự. Quá dài → rút ngắn chuỗi dài nhất (vd. lý do) kèm "…";
+    /// không rút được → {"truncated":true}.
+    /// </summary>
     public static string? Detail(object? value)
     {
         if (value == null) return null;
-        var json = JsonSerializer.Serialize(value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        return json.Length <= DetailMaxLength ? json : json[..DetailMaxLength];
+        var node = JsonSerializer.SerializeToNode(value, DetailJson);
+        var json = node?.ToJsonString(DetailJson) ?? "null";
+        if (json.Length <= DetailMaxLength) return json;
+        if (node is JsonObject obj)
+        {
+            var longest = obj.Where(p => p.Value is JsonValue v && v.TryGetValue<string>(out _))
+                .Select(p => (p.Key, Text: p.Value!.GetValue<string>())).OrderByDescending(p => p.Text.Length).FirstOrDefault();
+            if (longest.Key != null)
+            {
+                var keep = Math.Max(0, longest.Text.Length - (json.Length - DetailMaxLength) - 1);
+                while (true)
+                {
+                    obj[longest.Key] = longest.Text[..keep] + "…";
+                    json = obj.ToJsonString(DetailJson);
+                    if (json.Length <= DetailMaxLength) return json;
+                    if (keep == 0) break;
+                    keep = Math.Max(0, keep - Math.Max(1, json.Length - DetailMaxLength));
+                }
+            }
+        }
+        return "{\"truncated\":true}";
     }
 
     private static long? ReadLong(string? json, string name)

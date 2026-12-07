@@ -71,8 +71,8 @@ SELECT CONCAT(@s,'|',@q);
     $png = Api 'POST' '/web/media' $examinerToken $null @{ file = $pngFile }
     $mp3 = Api 'POST' '/web/media' $examinerToken $null @{ file = $mp3File }
     $orphan = Api 'POST' '/web/media' $examinerToken $null @{ file = $orphanFile }
-    Api 'POST' "/web/questions/$q/media" $examinerToken @{ mediaId = $png.id } | Out-Null
-    Api 'POST' "/web/questions/$q/media" $examinerToken @{ mediaId = $mp3.id } | Out-Null
+    Api 'POST' "/web/questions/$q/media" $examinerToken @{ mediaId = $png.id; altText = 'QA mo ta anh' } | Out-Null
+    Api 'POST' "/web/questions/$q/media" $examinerToken @{ mediaId = $mp3.id; altText = 'QA mo ta anh' } | Out-Null
     Sql "UPDATE dbo.MediaFiles SET UploadedAtUtc=DATEADD(day,-2,SYSUTCDATETIME()) WHERE Id='$($orphan.id)';" | Out-Null
     $sched = Sql @"
 SET XACT_ABORT ON; BEGIN TRAN;
