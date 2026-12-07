@@ -19,6 +19,8 @@ public class ExamAttemptConfiguration : IEntityTypeConfiguration<ExamAttempt>
         entity.Property(x => x.IntegrityFlags).HasMaxLength(200);
         entity.Property(x => x.ClientEventCount).HasDefaultValue(0);
         entity.Property(x => x.ClientEventOverflow).HasDefaultValue(0);
+        entity.Property(x => x.ExtraTimePercent).HasDefaultValue(0);   // To-be T26
+        entity.Property(x => x.ExtraMinutesGranted).HasDefaultValue(0);
         entity.HasIndex(x => x.IntegrityFlags).HasFilter("[IntegrityFlags] IS NOT NULL");
         entity.HasIndex(x => new { x.UserId, x.ExamScheduleId });
         entity.HasIndex(x => new { x.UserId, x.ExamScheduleId }).IsUnique()

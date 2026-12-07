@@ -35,6 +35,7 @@ public class QuestionMediaConfiguration : IEntityTypeConfiguration<QuestionMedia
         entity.HasOne(x => x.Question).WithMany(x => x.QuestionMedia).HasForeignKey(x => x.QuestionId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne(x => x.Media).WithMany(x => x.QuestionMedia).HasForeignKey(x => x.MediaId).OnDelete(DeleteBehavior.Restrict);
         entity.HasIndex(x => x.MediaId).HasDatabaseName("IX_QuestionMedia_Media");
+        entity.Property(x => x.AltText).HasMaxLength(250);   // To-be T26
     }
 }
 

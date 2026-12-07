@@ -185,6 +185,7 @@ public class QuestionService : IQuestionService
         QuestionTypeId = item.QuestionTypeId, QuestionLevelId = item.QuestionLevelId,
         IsUsedInExam = item.IsUsedInExam, PreviousStatus = item.PreviousStatus, ChapterId = item.ChapterId, Explanation = item.Explanation,
         TagIds = item.QuestionTags.Select(x => x.TagId).OrderBy(x => x).ToList(), MediaCount = item.QuestionMedia.Count,
+        MissingAltCount = item.QuestionMedia.Count(x => x.Media != null && MediaAltText.IsMissing(x.Media.Kind, x.AltText)),   // To-be T26
         ShortAnswerIgnoreDiacritics = item.ShortAnswerIgnoreDiacritics, ShortAnswerNumeric = item.ShortAnswerNumeric,
         ShortAnswerTolerance = item.ShortAnswerTolerance,
         GroupId = item.GroupId, GroupOrder = item.GroupOrder, GroupTitle = item.Group?.Title,   // To-be T18

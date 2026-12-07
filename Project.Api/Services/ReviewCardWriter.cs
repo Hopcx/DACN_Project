@@ -171,6 +171,8 @@ public static class ReviewCardWriter
             .Where(a => a.UserId == userId && a.AllowViewResult && a.Submission != null && a.Submission.VoidedAtUtc == null &&
                 a.Submission.SubmittedAtUtc >= since &&
                 db.ExamSchedules.Any(s => s.Id == a.ExamScheduleId && s.IsTimeUtc && s.EndTime <= nowUtc) &&
+                // To-be T26: không còn lượt được gia hạn đang làm sau giờ đóng lịch
+                !db.ExamAttempts.Any(o => o.ExamScheduleId == a.ExamScheduleId && o.State == "inProgress" && o.DeadlineUtc > nowUtc) &&
                 db.ClassExamSchedules.Any(link => link.ExamScheduleId == a.ExamScheduleId && link.Class.Status == 1 &&
                     link.Class.ClassUsers.Any(member => member.UserId == userId && member.Status == 1)) &&
                 !db.ReviewCardSources.Any(s => s.UserId == userId && s.SourceKind == "exam" && s.SourceId == a.Id))

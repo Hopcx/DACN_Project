@@ -557,6 +557,16 @@ namespace Project.Infrastructure.Migrations
                     b.Property<int>("ExamScheduleId")
                         .HasColumnType("int");
 
+                    b.Property<int>("ExtraMinutesGranted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("ExtraTimePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime?>("FinishedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -1288,6 +1298,11 @@ namespace Project.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("ExtraTimePercent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime?>("FinishedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -1507,6 +1522,10 @@ namespace Project.Infrastructure.Migrations
                     b.Property<Guid>("MediaId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AltText")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
@@ -1571,6 +1590,10 @@ namespace Project.Infrastructure.Migrations
 
                     b.Property<Guid>("MediaId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AltText")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
@@ -1970,6 +1993,30 @@ namespace Project.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("ScoreMethods");
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.StudentAccommodation", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ExtraTimePercent")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("StudentAccommodations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_StudentAccommodations_Percent", "[ExtraTimePercent] IN (0,25,50,100)");
+                        });
                 });
 
             modelBuilder.Entity("Project.Domain.Entities.Subject", b =>
@@ -2739,6 +2786,21 @@ namespace Project.Infrastructure.Migrations
 
             modelBuilder.Entity("Project.Domain.Entities.ReviewFlag", b =>
                 {
+                    b.HasOne("Project.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.StudentAccommodation", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Project.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")

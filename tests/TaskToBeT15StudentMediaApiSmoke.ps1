@@ -89,8 +89,8 @@ SELECT CONCAT(@s,'|',@q1,'|',@q2);
     $p = $ids.Split('|'); $subject = [int]$p[0]; $q1 = [int]$p[1]; $q2 = [int]$p[2]
     function Up($f) { $r = Call 'POST' '/web/media' $tokenE $null @{ file = $f }; if ($r.status -notin 200, 201) { throw "upload $($f.Name): $($r.status)" }; return $r.body.data }
     $png = Up $files.png; $aud = Up $files.mp3; $png2 = Up $files.png2
-    foreach ($m in $png, $aud) { Expect (Call 'POST' "/web/questions/$q1/media" $tokenE @{ mediaId = $m.id }).status 200 "attach q1 $($m.kind)" }
-    Expect (Call 'POST' "/web/questions/$q2/media" $tokenE @{ mediaId = $png2.id }).status 200 'attach q2 png'
+    foreach ($m in $png, $aud) { Expect (Call 'POST' "/web/questions/$q1/media" $tokenE @{ mediaId = $m.id; altText = 'QA mo ta anh' }).status 200 "attach q1 $($m.kind)" }
+    Expect (Call 'POST' "/web/questions/$q2/media" $tokenE @{ mediaId = $png2.id; altText = 'QA mo ta anh' }).status 200 'attach q2 png'
     # Đề thi chứa q1 (sau khi gắn media), lịch đang mở, cho xem kết quả
     $sched = Sql @"
 SET XACT_ABORT ON; BEGIN TRAN;

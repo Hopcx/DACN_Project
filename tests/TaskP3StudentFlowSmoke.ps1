@@ -101,7 +101,10 @@ SELECT CONCAT(@exam,',',@class,',',(SELECT Id FROM dbo.ExamSchedules WHERE ExamI
     Expect $items[0].numberOfRepeat 2 'history numberOfRepeat'
     Expect $items[0].reviewAvailable $false 'review not before schedule end'
     # Đưa lịch API về quá khứ: lượt đã nộp được xem lại, lượt đang làm thì không.
-    Sql "UPDATE dbo.ExamSchedules SET StartTime=DATEADD(hour,-2,SYSUTCDATETIME()), EndTime=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE Id=$apiSchedule;" | Out-Null
+    # T26: cổng xem lại còn chờ mọi lượt đang làm có hạn nộp sau hiện tại (học viên được gia hạn) → dời cả hạn nộp
+    # của lượt đang làm về trước giờ đóng, như khi lịch kết thúc thật (hạn nộp không quá giờ đóng nếu không gia hạn).
+    Sql "UPDATE dbo.ExamSchedules SET StartTime=DATEADD(hour,-2,SYSUTCDATETIME()), EndTime=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE Id=$apiSchedule;
+      UPDATE dbo.ExamAttempts SET DeadlineUtc=DATEADD(minute,-1,SYSUTCDATETIME()) WHERE ExamScheduleId=$apiSchedule AND State=N'inProgress';" | Out-Null
     $history2 = @((Call 'GET' '/web/attempts/mine?page=1&pageSize=10' $token).body.data.items | Sort-Object attemptNumber)
     Expect $history2[0].reviewAvailable $true 'review after end'
     Expect (Call 'GET' "/web/attempts/$attemptId/review" $token).status 200 'review endpoint agrees'

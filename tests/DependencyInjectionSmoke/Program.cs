@@ -37,6 +37,7 @@ ItemAnalysisSmoke.Run();   // T22
 ReviewSmoke.Run();   // T23
 MisconceptionSmoke.Run();   // T24
 IntegritySmoke.Run();   // T25
+AccommodationSmoke.Run();   // T26
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();
@@ -108,7 +109,8 @@ var controllerTypes = new[]
     typeof(TeacherOverviewController), typeof(ChapterController), typeof(TagController), typeof(PracticeController), typeof(ReviewFlagController), typeof(StudentClassController), typeof(StudentAnalysisController),
     typeof(MediaController), typeof(QuestionMediaController), typeof(AdminMediaController), typeof(QuestionGroupController),
     typeof(MisconceptionController),   // T24
-    typeof(IntegrityController), typeof(RoomNetworkController)   // T25
+    typeof(IntegrityController), typeof(RoomNetworkController),   // T25
+    typeof(AccommodationController)   // T26
 };
 
 foreach (var controllerType in controllerTypes)

@@ -77,7 +77,7 @@ SELECT CONCAT(@s,'|',@s2,'|',@list);
     $examinerToken = [string](Auth 'login' @{ keyword = $examinerEmail; password = $password }).body.data.accessToken
     $group = Api 'POST' '/web/question-groups' $examinerToken @{ subjectId = $subject; title = "T18 FE đoạn $tag"; content = 'Đọc đoạn văn sau và trả lời câu 1–2.'; questionIds = @($q[0], $q[1]) }
     $media = Api 'POST' '/web/media' $examinerToken $null @{ file = Get-Item $pngFile }
-    Api 'POST' "/web/question-groups/$($group.id)/media" $examinerToken @{ mediaId = $media.id } | Out-Null
+    Api 'POST' "/web/question-groups/$($group.id)/media" $examinerToken @{ mediaId = $media.id; altText = 'QA mo ta anh' } | Out-Null
     Api 'POST' '/web/question-groups' $examinerToken @{ subjectId = $subject2; title = "T18 FE đoạn soạn $tag"; content = 'Đoạn để thử trình soạn.'; questionIds = @($q[3], $q[4]) } | Out-Null
     $sched = Sql @"
 SET XACT_ABORT ON; BEGIN TRAN;

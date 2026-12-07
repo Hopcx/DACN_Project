@@ -28,6 +28,8 @@ public class QuestionMedia
     public int QuestionId { get; set; }
     public Guid MediaId { get; set; }
     public int SortOrder { get; set; }
+    // To-be T26 (Q26-9 a): mô tả ảnh theo từng lần gắn (≤ 250 ký tự). Ảnh mới bắt buộc; câu cũ có thể null.
+    public string? AltText { get; set; }
 
     public virtual Question Question { get; set; } = null!;
     public virtual MediaFile Media { get; set; } = null!;

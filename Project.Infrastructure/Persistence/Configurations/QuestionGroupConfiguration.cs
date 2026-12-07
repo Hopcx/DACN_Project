@@ -28,5 +28,6 @@ public class QuestionGroupMediaConfiguration : IEntityTypeConfiguration<Question
         entity.HasOne(x => x.Group).WithMany(x => x.Media).HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
         entity.HasOne(x => x.Media).WithMany().HasForeignKey(x => x.MediaId).OnDelete(DeleteBehavior.Restrict);
         entity.HasIndex(x => x.MediaId).HasDatabaseName("IX_QuestionGroupMedia_Media");
+        entity.Property(x => x.AltText).HasMaxLength(250);   // To-be T26
     }
 }
