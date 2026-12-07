@@ -190,7 +190,7 @@ SELECT @sc;
     Expect "$($grp.Count)|$($grp[0].title)|$(@($grp[0].media).Count)|$($order -join ',')" "1|T18 đoạn $tag|1|T18 câu 4,T18 câu 3,T18 câu 1,T18 câu 2" 'groups + order'
     Expect (@($start.body.data.questions | Where-Object { $_.groupId -eq $grp[0].id }).Count) 3 'children carry groupId'
     Expect (Call 'GET' $grp[0].media[0].url).status 200 'group media served to student'
-    Expect (Sql "SELECT CONCAT(JSON_VALUE(SnapshotJson,'$.version'),'|',(SELECT COUNT(*) FROM OPENJSON(SnapshotJson,'$.groups'))) FROM dbo.ExamAttempts WHERE Id='$attempt';") '8|1' 'snapshot v8 with group'
+    Expect (Sql "SELECT CONCAT(JSON_VALUE(SnapshotJson,'$.version'),'|',(SELECT COUNT(*) FROM OPENJSON(SnapshotJson,'$.groups'))) FROM dbo.ExamAttempts WHERE Id='$attempt';") '9|1' 'snapshot v9 with group'
     Expect (Sql "SELECT COUNT(*) FROM dbo.MediaReferences WHERE SourceKind='exam' AND SourceId='$attempt' AND MediaId='$mediaId';") '1' 'group media referenced'
     $answers = @($start.body.data.questions | ForEach-Object { @{ questionId = $_.id; selectedAnswerIds = @(@($_.options | Where-Object content -eq 'OK')[0].id) } })
     $save = Call 'PUT' "/web/attempts/$attempt/answers" $tokenA @{ revision = $start.body.data.revision; answers = $answers }

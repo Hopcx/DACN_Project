@@ -63,7 +63,7 @@ internal static class QuestionGroupsSmoke
                 new Answer { Id = id * 10 + 1, QuestionId = id, Content = "B", IsCorrect = false, Status = 1 }] };
         var questions = new[] { Q(1, 7, 1), Q(2, 7, 2), Q(3, null, null) };
         var snapshot = PracticeSnapshotFactory.Create(1, questions);
-        Check(snapshot.Version == 8 && snapshot.Groups!.Count == 1 && snapshot.Groups[0].SourceGroupId == 7 &&
+        Check(snapshot.Version == 9 && snapshot.Groups!.Count == 1 && snapshot.Groups[0].SourceGroupId == 7 &&
             snapshot.Groups[0].Media!.Select(x => x.Id).SequenceEqual(new[] { media.Id }), "v7 group with active media only");
         Check(snapshot.Questions[0].GroupId == snapshot.Groups[0].Id && snapshot.Questions[1].GroupId == snapshot.Groups[0].Id &&
             snapshot.Questions[2].GroupId == null && snapshot.Groups[0].Id != Guid.Empty, "group ids on children only");

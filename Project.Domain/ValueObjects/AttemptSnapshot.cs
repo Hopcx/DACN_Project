@@ -12,11 +12,12 @@ namespace Project.Domain.ValueObjects;
 // Version 7 (To-be T18): Groups = shared passages (text + media) captured at start; questions of a group carry GroupId (snapshot
 // group Guid) and are contiguous in GroupOrder.
 // Version 8 (To-be T21, QT21-1): ScoringPolicy ("allOrNothing" | "partial") captured at start; null (v1–v7) = all-or-nothing.
+// Version 9 (To-be T27, Q27-5): options of types 1–3 carry Explanation (per-option explanation) captured at start; null (v1–v8) = none.
 public sealed record AttemptSnapshot(int Version, int ExamId, int ExamDetailId, string ExamName,
     string VariantCode, IReadOnlyList<AttemptQuestionSnapshot> Questions, IReadOnlyList<AttemptGroupSnapshot>? Groups = null,
     string? ScoringPolicy = null)
 {
-    public const int CurrentVersion = 8;
+    public const int CurrentVersion = 9;
 }
 
 // Optional fields are last so older JSON (v1 without Explanation, v1/v2 without ChapterId/TagIds) still deserializes.
@@ -34,4 +35,4 @@ public sealed record AttemptGroupSnapshot(Guid Id, int SourceGroupId, string Tit
 public sealed record AttemptShortAnswerSnapshot(bool IgnoreDiacritics, bool Numeric, decimal Tolerance);
 
 public sealed record AttemptOptionSnapshot(Guid Id, int SourceAnswerId, string Content, bool IsCorrect,
-    Guid? MatchId = null, string? MatchContent = null);
+    Guid? MatchId = null, string? MatchContent = null, string? Explanation = null);   // To-be T27: lời giải phương án (v9)

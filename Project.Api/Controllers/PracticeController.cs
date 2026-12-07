@@ -601,7 +601,8 @@ public class PracticeController : ControllerBase
                 matches = AttemptSnapshotFactory.MatchesFor(question),
                 options = question.Options.Where(_ => !shortAnswer).Select(option => new { id = option.Id, content = option.Content, isCorrect = option.IsCorrect,
                     matchId = option.MatchId, matchContent = option.MatchContent,
-                    misconception = MisconceptionHints.For(question, option, selected, hints) }).ToList(),   // To-be T24
+                    misconception = MisconceptionHints.For(question, option, selected, hints),   // To-be T24
+                    explanation = OptionExplanations.Visible(question, option, selected) }).ToList(),   // To-be T27 (Q27-6 a)
                 explanation = question.Explanation,
                 media = AttemptSnapshotFactory.MediaFor(question, MediaUrlFactory.For(_media, row.UserId))   // To-be T15
             };

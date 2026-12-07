@@ -93,7 +93,7 @@ SELECT CONCAT(@exam,',',@class,',',@schedule);
     $get = Call 'GET' "/web/attempts/$attempt1" $token
     Expect $get.status 200 'get attempt'
     NoLeak $get 'get attempt'
-    Expect (Sql "SELECT JSON_VALUE(SnapshotJson,'$.version') FROM dbo.ExamAttempts WHERE Id='$attempt1';") '8' 'snapshot version in DB (T21: v8)'
+    Expect (Sql "SELECT JSON_VALUE(SnapshotJson,'$.version') FROM dbo.ExamAttempts WHERE Id='$attempt1';") '9' 'snapshot version in DB (T27: v9)'
     # Sửa ngân hàng sau khi bắt đầu: snapshot không đổi
     Sql "UPDATE dbo.Questions SET Explanation=N'Đã sửa sau khi thi $tag' WHERE Content=N'Câu T4 số 1 ($tag)';" | Out-Null
     $submit = Call 'POST' "/web/attempts/$attempt1/submit" $token @{ revision = $start.body.data.revision }
@@ -107,7 +107,8 @@ SELECT CONCAT(@exam,',',@class,',',@schedule);
     # JSON_MODIFY lax + NULL xóa thuộc tính; làm trên server để không truyền JSON qua dòng lệnh
     Sql "UPDATE dbo.ExamAttempts SET SnapshotJson=JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(SnapshotJson,'$.version',1),'$.questions[0].explanation',NULL),'$.questions[1].explanation',NULL) WHERE Id='$attempt2';" | Out-Null
     $v1 = SqlJson "SELECT SnapshotJson FROM dbo.ExamAttempts WHERE Id='$attempt2';"
-    if ($v1 -match 'explanation' -or $v1 -notmatch '"version":1') { throw "Không chuyển được snapshot về v1: $v1" }
+    # T27: snapshot có "explanation":null ở từng phương án — chỉ coi là lỗi khi còn lời giải có nội dung
+    if ($v1 -match '"explanation":"' -or $v1 -notmatch '"version":1') { throw "Không chuyển được snapshot về v1: $v1" }
     Expect (Call 'POST' "/web/attempts/$attempt2/submit" $token @{ revision = $start2.body.data.revision }).status 200 'submit 2'
 
     # Trước giờ kết thúc lịch: chưa được xem lại
@@ -116,7 +117,7 @@ SELECT CONCAT(@exam,',',@class,',',@schedule);
 
     $review = Call 'GET' "/web/attempts/$attempt1/review" $token
     Expect $review.status 200 'review v2'
-    Expect $review.body.data.snapshotVersion 8 'snapshotVersion v8 (T21)'
+    Expect $review.body.data.snapshotVersion 9 'snapshotVersion v9 (T27)'
     $q1 = @($review.body.data.questions | Where-Object { $_.content -eq "Câu T4 số 1 ($tag)" })[0]
     $q2 = @($review.body.data.questions | Where-Object { $_.content -eq "Câu T4 số 2 ($tag)" })[0]
     Expect $q1.explanation "EXPL-$tag lời giải`nDòng 2" 'explanation trimmed, kept newline, not changed by later edit'

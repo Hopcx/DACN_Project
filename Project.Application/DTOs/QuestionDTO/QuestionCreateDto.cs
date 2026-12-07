@@ -25,5 +25,7 @@ namespace Project.Application.DTOs.QuestionDTO
         public bool IsCorrect { get; set; }
         // To-be T17: vế phải của câu ghép cặp (loại 5; Content = vế trái). Loại 6: IsCorrect = mệnh đề đúng.
         public string? MatchContent { get; set; }
+        // To-be T27: lời giải của phương án (loại 1–3; ≤ 2000 ký tự). Loại khác bỏ qua.
+        public string? Explanation { get; set; }
     }
 }

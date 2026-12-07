@@ -38,6 +38,7 @@ ReviewSmoke.Run();   // T23
 MisconceptionSmoke.Run();   // T24
 IntegritySmoke.Run();   // T25
 AccommodationSmoke.Run();   // T26
+AiSmoke.Run();   // T27
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();
@@ -66,6 +67,8 @@ services.AddScoped<ChapterStore>();
 services.AddScoped<TagStore>();
 services.AddScoped<MisconceptionStore>();   // T24
 services.AddScoped<MisconceptionQuery>();   // T24
+services.AddSingleton(new Project.Api.Services.Ai.AiRuntime(new Project.Application.Services.AiOptions().Validate(), null));   // T27
+services.AddScoped<Project.Api.Services.Ai.AiExplanationStore>();   // T27
 services.AddSingleton(new Project.Application.Services.IntegrityOptions().Validate());   // T25
 services.AddScoped<PracticeFinalizer>();
 services.AddScoped<ClassRankingQuery>();

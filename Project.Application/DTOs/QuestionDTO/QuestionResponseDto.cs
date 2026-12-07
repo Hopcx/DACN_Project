@@ -38,6 +38,7 @@ namespace Project.Application.DTOs.QuestionDTO
         public string Content { get; set; } = string.Empty;
         public bool IsCorrect { get; set; }
         public string? MatchContent { get; set; }   // To-be T17: vế phải (loại 5)
+        public string? Explanation { get; set; }   // To-be T27: lời giải phương án (loại 1–3)
     }
 
     public class QuestionSubjectDto
