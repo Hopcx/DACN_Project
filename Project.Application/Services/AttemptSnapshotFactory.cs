@@ -86,7 +86,7 @@ public static class AttemptSnapshotFactory
             question.ChapterId, Array.AsReadOnly(question.QuestionTags.Select(x => x.TagId).Distinct().OrderBy(x => x).ToArray()),
             // v4 (T15): media đang gắn và còn hoạt động, theo thứ tự; người gọi phải Include(QuestionMedia).ThenInclude(Media)
             Array.AsReadOnly(question.QuestionMedia.Where(x => x.Media != null && x.Media.Status == 1).OrderBy(x => x.SortOrder)
-                .Select(x => new AttemptMediaSnapshot(x.MediaId, x.Media.Kind, x.Media.Width, x.Media.Height)).ToArray()),
+                .Select(x => new AttemptMediaSnapshot(x.MediaId, x.Media.Kind, x.Media.Width, x.Media.Height, x.AltText)).ToArray()),
             // v5 (T16): quy tắc so khớp của câu điền ngắn
             question.QuestionTypeId == ShortAnswerMatcher.QuestionTypeId
                 ? new AttemptShortAnswerSnapshot(question.ShortAnswerIgnoreDiacritics == true, question.ShortAnswerNumeric == true,
@@ -126,7 +126,7 @@ public static class AttemptSnapshotFactory
                 ids[groupId] = snapshotId;
                 groups.Add(new AttemptGroupSnapshot(snapshotId, groupId, group.Title, group.Content,
                     Array.AsReadOnly(group.Media.Where(x => x.Media != null && x.Media.Status == 1).OrderBy(x => x.SortOrder)
-                        .Select(x => new AttemptMediaSnapshot(x.MediaId, x.Media.Kind, x.Media.Width, x.Media.Height)).ToArray())));
+                        .Select(x => new AttemptMediaSnapshot(x.MediaId, x.Media.Kind, x.Media.Width, x.Media.Height, x.AltText)).ToArray())));
             }
             result[i] = built[i] with { GroupId = snapshotId };
         }
@@ -137,7 +137,7 @@ public static class AttemptSnapshotFactory
     public static IReadOnlyList<AttemptGroupDto> GroupsForStudent(AttemptSnapshot snapshot, Func<Guid, string>? mediaUrl) =>
         Array.AsReadOnly((snapshot.Groups ?? []).Select(group => new AttemptGroupDto(group.Id, group.Title, group.Content,
             mediaUrl == null || group.Media == null ? Array.Empty<AttemptMediaDto>()
-                : Array.AsReadOnly(group.Media.Select(m => new AttemptMediaDto(m.Id, m.Kind, m.Width, m.Height, mediaUrl(m.Id))).ToArray()))).ToArray());
+                : Array.AsReadOnly(group.Media.Select(m => new AttemptMediaDto(m.Id, m.Kind, m.Width, m.Height, mediaUrl(m.Id), m.Alt)).ToArray()))).ToArray());
 
     /// <summary>T17: vế phải của câu ghép cặp theo thứ tự đã xáo (null với loại khác).</summary>
     public static IReadOnlyList<AttemptOptionDto>? MatchesFor(AttemptQuestionSnapshot question)
@@ -149,7 +149,7 @@ public static class AttemptSnapshotFactory
 
     public static IReadOnlyList<AttemptMediaDto> MediaFor(AttemptQuestionSnapshot question, Func<Guid, string>? mediaUrl) =>
         mediaUrl == null || question.Media == null ? Array.Empty<AttemptMediaDto>()
-            : Array.AsReadOnly(question.Media.Select(m => new AttemptMediaDto(m.Id, m.Kind, m.Width, m.Height, mediaUrl(m.Id))).ToArray());
+            : Array.AsReadOnly(question.Media.Select(m => new AttemptMediaDto(m.Id, m.Kind, m.Width, m.Height, mediaUrl(m.Id), m.Alt)).ToArray());
 
     // Full replacement: omitted questions become unanswered. Validate all input before
     // returning a canonical, detached draft; the future store owns revision and transaction.

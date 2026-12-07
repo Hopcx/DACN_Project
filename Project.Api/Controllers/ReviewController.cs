@@ -256,6 +256,8 @@ public class ReviewController : ControllerBase
                 .Where(a => a.Id == request.SourceId && a.UserId == userId && a.AllowViewResult && a.Submission != null &&
                     a.Submission.VoidedAtUtc == null &&
                     _db.ExamSchedules.Any(s => s.Id == a.ExamScheduleId && s.IsTimeUtc && s.EndTime <= now) &&
+                    // To-be T26: không còn lượt được gia hạn đang làm sau giờ đóng lịch
+                    !_db.ExamAttempts.Any(o => o.ExamScheduleId == a.ExamScheduleId && o.State == "inProgress" && o.DeadlineUtc > now) &&
                     _db.ClassExamSchedules.Any(link => link.ExamScheduleId == a.ExamScheduleId && link.Class.Status == 1 &&
                         link.Class.ClassUsers.Any(member => member.UserId == userId && member.Status == 1)))
                 .Select(a => new { a.SnapshotJson, SubjectId = _db.Exams.Where(e => e.Id == a.ExamId).Select(e => (int?)e.SubjectId).FirstOrDefault() })

@@ -25,7 +25,7 @@ public sealed record AttemptQuestionSnapshot(Guid Id, int SourceQuestionId, int 
     int? ChapterId = null, IReadOnlyList<int>? TagIds = null, IReadOnlyList<AttemptMediaSnapshot>? Media = null,
     AttemptShortAnswerSnapshot? ShortAnswer = null, IReadOnlyList<Guid>? MatchOrder = null, Guid? GroupId = null);
 
-public sealed record AttemptMediaSnapshot(Guid Id, string Kind, int? Width, int? Height);
+public sealed record AttemptMediaSnapshot(Guid Id, string Kind, int? Width, int? Height, string? Alt = null);   // To-be T26: mô tả ảnh
 
 // To-be T18: đoạn dùng chung chụp lúc bắt đầu (Id = Guid mới của snapshot, SourceGroupId = QuestionGroups.Id).
 public sealed record AttemptGroupSnapshot(Guid Id, int SourceGroupId, string Title, string Content, IReadOnlyList<AttemptMediaSnapshot>? Media = null);

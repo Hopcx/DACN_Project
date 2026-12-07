@@ -12,7 +12,7 @@ public sealed record AttemptQuestionDto(Guid Id, int QuestionTypeId, string Cont
 // To-be T18: đoạn dùng chung (chữ + media URL ký cho đúng học viên); câu con trỏ tới qua GroupId.
 public sealed record AttemptGroupDto(Guid Id, string Title, string Content, IReadOnlyList<AttemptMediaDto> Media);
 public sealed record AttemptOptionDto(Guid Id, string Content);
-public sealed record AttemptMediaDto(Guid Id, string Kind, int? Width, int? Height, string Url);
+public sealed record AttemptMediaDto(Guid Id, string Kind, int? Width, int? Height, string Url, string? Alt = null);   // To-be T26
 // To-be T16: Text = bài làm câu điền ngắn (loại 4; SelectedAnswerIds rỗng); loại 1–3 không gửi Text.
 // To-be T17: Items = câu trả lời từng mục của câu ghép cặp (MatchId) / nhiều mệnh đề (Value); loại khác không gửi Items.
 // To-be T21 (QT21-5): TimeMs = thời gian câu đã hiện trên màn hình (cộng dồn, ms) do client báo; server kẹp theo thời gian thực

@@ -28,4 +28,6 @@ public class PracticeSession
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? FinishedAtUtc { get; set; }
     public DateTime? DeadlineUtc { get; set; }
+    // To-be T26 (Q26-7 a): mức gia hạn (%) áp vào thời lượng thi thử lúc tạo phiên
+    public int ExtraTimePercent { get; set; }
 }

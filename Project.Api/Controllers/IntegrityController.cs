@@ -64,6 +64,7 @@ public sealed class IntegrityController : ControllerBase
             select new {
                 attempt.Id, attempt.UserId, user.UserName, user.FullName, attempt.ExamScheduleId, attempt.State,
                 attempt.StartedAtUtc, attempt.FinishedAtUtc, attempt.IntegrityFlags, attempt.ClientEventCount, attempt.ClientEventOverflow,
+                attempt.ExtraTimePercent, attempt.ExtraMinutesGranted,   // To-be T26
                 SessionBound = attempt.SessionKeyHash != null,
                 Voided = attempt.Submission != null && attempt.Submission.VoidedAtUtc != null,
                 VisibilityCount = _db.AttemptVisibilityEvents.Count(v => v.AttemptId == attempt.Id && v.IsCounted),
@@ -74,7 +75,8 @@ public sealed class IntegrityController : ControllerBase
             state = x.Voided ? "voided" : x.State, startedAt = Utc(x.StartedAtUtc), finishedAt = Utc(x.FinishedAtUtc),
             needsReview = x.IntegrityFlags != null, integrityFlags = IntegrityRules.ParseFlags(x.IntegrityFlags),
             visibilityCount = x.VisibilityCount, clientEventCount = x.ClientEventCount + x.ClientEventOverflow,
-            sessionBound = x.SessionBound, voidRequested = x.VoidRequested
+            sessionBound = x.SessionBound, voidRequested = x.VoidRequested,
+            extraTimePercent = x.ExtraTimePercent, extraMinutesGranted = x.ExtraMinutesGranted   // To-be T26
         }).ToList();
         return Ok(ApiResponse<object>.Ok(new {
             classId, scheduleId, schedules, items,
@@ -95,6 +97,7 @@ public sealed class IntegrityController : ControllerBase
                 schedule.SecurityLevel, RoomName = schedule.Room != null ? schedule.Room.Name : null,
                 row.State, row.StartedAtUtc, row.DeadlineUtc, row.FinishedAtUtc, row.IntegrityFlags, row.LastIp,
                 row.ClientEventCount, row.ClientEventOverflow, SessionBound = row.SessionKeyHash != null,
+                row.ExtraTimePercent, row.ExtraMinutesGranted,   // To-be T26
                 Voided = row.Submission != null && row.Submission.VoidedAtUtc != null
             }).FirstOrDefaultAsync();
         if (attempt == null) return NotFound(ApiResponse<string>.Fail("ATTEMPT_NOT_FOUND"));
@@ -116,7 +119,9 @@ public sealed class IntegrityController : ControllerBase
                 roomName = attempt.RoomName, state = attempt.Voided ? "voided" : attempt.State,
                 startedAt = Utc(attempt.StartedAtUtc), deadline = Utc(attempt.DeadlineUtc), finishedAt = Utc(attempt.FinishedAtUtc),
                 lastIp = attempt.LastIp, sessionBound = attempt.SessionBound,
-                clientEventCount = attempt.ClientEventCount, clientEventOverflow = attempt.ClientEventOverflow
+                clientEventCount = attempt.ClientEventCount, clientEventOverflow = attempt.ClientEventOverflow,
+                extraTimePercent = attempt.ExtraTimePercent, extraMinutesGranted = attempt.ExtraMinutesGranted,   // To-be T26
+                maxExtraMinutes = AttemptTiming.MaxGrantedTotalMinutes
             },
             summary = new {
                 counts = summary.Counts, tabSwitches = summary.TabSwitches, hiddenSeconds = summary.HiddenSeconds, pastes = summary.Pastes,
@@ -153,6 +158,40 @@ public sealed class IntegrityController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { attemptId = id, sessionBound = false }));
     }
 
+    /// <summary>
+    /// To-be T26 (Q26-5 a): cộng giờ cho một lượt đang làm khi có sự cố (mất điện, hỏng máy). 1–60 phút mỗi lần, tổng ≤ 120;
+    /// lý do bắt buộc. Hạn nộp mới có thể quá giờ đóng lịch. Ghi sự kiện "timeExtended" + audit.
+    /// </summary>
+    [HttpPost("/web/integrity/attempts/{id:guid}/extend")]
+    public async Task<IActionResult> Extend(Guid id, [FromBody] ExtendAttemptRequest request)
+    {
+        var me = Me(); if (me == null) return Unauthorized();
+        var reason = request.Reason?.Trim();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 500) return BadRequest(ApiResponse<string>.Fail("REASON_REQUIRED"));
+        if (request.Minutes is not (>= AttemptTiming.MinGrantMinutes and <= AttemptTiming.MaxGrantMinutes))
+            return BadRequest(ApiResponse<string>.Fail("INVALID_EXTEND_MINUTES"));
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        await _guard.AcquireAsync();
+        var row = await Visible(me.Value).FirstOrDefaultAsync(x => x.Id == id);
+        if (row == null) return NotFound(ApiResponse<string>.Fail("ATTEMPT_NOT_FOUND"));
+        var now = DateTime.UtcNow;
+        if (row.State != "inProgress" || AttemptTiming.IsExpired(now, row.DeadlineUtc))
+            return Conflict(ApiResponse<string>.Fail("ATTEMPT_CLOSED"));
+        var minutes = request.Minutes.Value;
+        var extended = AttemptTiming.Extend(Utc(row.DeadlineUtc), row.ExtraMinutesGranted, minutes);
+        if (extended == null)
+            return Conflict(new ApiResponse<object> { Success = false, Message = "EXTEND_LIMIT_REACHED",
+                Data = new { grantedMinutes = row.ExtraMinutesGranted, maxMinutes = AttemptTiming.MaxGrantedTotalMinutes } });
+        var previous = Utc(row.DeadlineUtc);
+        row.DeadlineUtc = extended.Value;
+        row.ExtraMinutesGranted += minutes;
+        IntegrityLog.Add(_db, row.Id, "timeExtended", null,
+            new { minutes, reason, from = previous, to = extended.Value, total = row.ExtraMinutesGranted }, me, now);
+        _audit.Add(User, "attempt.extend", "ExamAttempt", row.Id.ToString(), $"Cộng {minutes} phút (tổng {row.ExtraMinutesGranted}): {reason}");
+        await _db.SaveChangesAsync(); await tx.CommitAsync();
+        return Ok(ApiResponse<object>.Ok(new { attemptId = id, deadline = extended.Value, extraMinutesGranted = row.ExtraMinutesGranted }));
+    }
+
     /// <summary>Đề nghị admin hủy kết quả — chỉ ghi nhận (sự kiện + audit), không đổi điểm.</summary>
     [HttpPost("/web/integrity/attempts/{id:guid}/void-request")]
     public async Task<IActionResult> VoidRequest(Guid id, [FromBody] IntegrityActionRequest request)
@@ -173,3 +212,4 @@ public sealed class IntegrityController : ControllerBase
 }
 
 public sealed record IntegrityActionRequest(string? Reason);
+public sealed record ExtendAttemptRequest(int? Minutes, string? Reason);   // To-be T26
