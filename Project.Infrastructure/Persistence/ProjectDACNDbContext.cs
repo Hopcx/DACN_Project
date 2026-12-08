@@ -35,6 +35,7 @@ namespace Project.Infrastructure.Persistence
         public DbSet<AttemptIntegrityEvent> AttemptIntegrityEvents { get; set; }   // To-be T25
         public DbSet<StudentAccommodation> StudentAccommodations { get; set; }   // To-be T26
         public DbSet<AiArtifact> AiArtifacts { get; set; }   // To-be T27
+        public DbSet<AiTutorEvent> AiTutorEvents { get; set; }   // To-be T28
         public DbSet<ExamAttemptSubmission> ExamAttemptSubmissions { get; set; }
         public DbSet<LegacyImportBatch> LegacyImportBatches { get; set; }
         public DbSet<LegacyUserMap> LegacyUserMaps { get; set; }

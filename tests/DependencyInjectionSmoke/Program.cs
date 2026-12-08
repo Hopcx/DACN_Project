@@ -39,6 +39,7 @@ MisconceptionSmoke.Run();   // T24
 IntegritySmoke.Run();   // T25
 AccommodationSmoke.Run();   // T26
 AiSmoke.Run();   // T27
+AiTutorSmoke.Run();   // T28
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();
@@ -69,6 +70,7 @@ services.AddScoped<MisconceptionStore>();   // T24
 services.AddScoped<MisconceptionQuery>();   // T24
 services.AddSingleton(new Project.Api.Services.Ai.AiRuntime(new Project.Application.Services.AiOptions().Validate(), null));   // T27
 services.AddScoped<Project.Api.Services.Ai.AiExplanationStore>();   // T27
+services.AddScoped<Project.Api.Services.Ai.AiTutorService>();   // T28
 services.AddSingleton(new Project.Application.Services.IntegrityOptions().Validate());   // T25
 services.AddScoped<PracticeFinalizer>();
 services.AddScoped<ClassRankingQuery>();
@@ -113,7 +115,8 @@ var controllerTypes = new[]
     typeof(MediaController), typeof(QuestionMediaController), typeof(AdminMediaController), typeof(QuestionGroupController),
     typeof(MisconceptionController),   // T24
     typeof(IntegrityController), typeof(RoomNetworkController),   // T25
-    typeof(AccommodationController)   // T26
+    typeof(AccommodationController),   // T26
+    typeof(AiQuestionController), typeof(AiTutorController)   // T27, T28
 };
 
 foreach (var controllerType in controllerTypes)
