@@ -11,8 +11,9 @@ public class AiArtifactConfiguration : IEntityTypeConfiguration<AiArtifact>
     {
         entity.ToTable("AiArtifacts", t =>
         {
-            t.HasCheckConstraint("CK_AiArtifacts_Status", "[Status] IN (N'draft',N'approved',N'rejected')");
-            t.HasCheckConstraint("CK_AiArtifacts_Kind", "[Kind] IN (N'optionExplanation')");
+            // To-be T28: thêm gia sư AI (tutorHint) với trạng thái flagged / hidden
+            t.HasCheckConstraint("CK_AiArtifacts_Status", "[Status] IN (N'draft',N'approved',N'rejected',N'flagged',N'hidden')");
+            t.HasCheckConstraint("CK_AiArtifacts_Kind", "[Kind] IN (N'optionExplanation',N'tutorHint')");
             t.HasCheckConstraint("CK_AiArtifacts_Tokens", "[InputTokens] >= 0 AND [OutputTokens] >= 0 AND [CacheReadTokens] >= 0 AND [CostMicroUsd] >= 0");
         });
         entity.HasKey(x => x.Id);
@@ -22,6 +23,8 @@ public class AiArtifactConfiguration : IEntityTypeConfiguration<AiArtifact>
         entity.Property(x => x.PromptVersion).HasMaxLength(50).IsRequired();
         entity.Property(x => x.InputHash).HasMaxLength(64).IsUnicode(false).IsRequired();
         entity.Property(x => x.ContentJson).IsRequired();
+        entity.Property(x => x.SelectionKey).HasMaxLength(400).IsUnicode(false);   // To-be T28
+        entity.HasIndex(x => new { x.QuestionId, x.Kind, x.SelectionKey });   // To-be T28 (Q28-9 a)
         entity.HasIndex(x => new { x.QuestionId, x.InputHash });
         entity.HasIndex(x => new { x.CreatedBy, x.CreatedAtUtc });
         entity.HasIndex(x => x.CreatedAtUtc);

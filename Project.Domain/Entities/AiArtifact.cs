@@ -25,8 +25,21 @@ public class AiArtifact
     public Guid? ReviewedBy { get; set; }
     public DateTime? ReviewedAtUtc { get; set; }
 
+    /// <summary>
+    /// To-be T28 (Q28-9 a): gia sư AI — Id các phương án (Answers.Id) học viên đã chọn, tăng dần, nối bằng dấu phẩy; "" = không có
+    /// lựa chọn (sổ lỗi sai không còn biết lần chọn). Null với lời giải phương án (T27).
+    /// </summary>
+    public string? SelectionKey { get; set; }
+    /// <summary>To-be T28: bản giảng viên sửa khi duyệt (cùng dạng ContentJson). Học viên thấy bản này nếu có; ContentJson giữ bản AI gốc.</summary>
+    public string? ApprovedContentJson { get; set; }
+
     public const string KindOptionExplanation = "optionExplanation";
+    public const string KindTutorHint = "tutorHint";   // To-be T28
     public const string StatusDraft = "draft";
     public const string StatusApproved = "approved";
     public const string StatusRejected = "rejected";
+    // To-be T28 (Q28-5 a): gia sư AI — draft = chưa kiểm duyệt (vẫn hiện, có nhãn); flagged = học viên báo sai (ẩn chờ giảng viên);
+    // hidden = giảng viên ẩn hẳn. Hai trạng thái này không bao giờ đến học viên và chặn sinh lại cùng đầu vào.
+    public const string StatusFlagged = "flagged";
+    public const string StatusHidden = "hidden";
 }

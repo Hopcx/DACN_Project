@@ -57,6 +57,8 @@ public sealed class AiOptions
     public decimal InputUsdPerMTok { get; set; } = 4m;
     public decimal OutputUsdPerMTok { get; set; } = 20m;
     public decimal CacheReadUsdPerMTok { get; set; } = 0.2m;
+    /// <summary>To-be T28 (Q28-7 a): cấu hình riêng cho gia sư AI (học viên chờ trực tiếp → model nhanh hơn, effort thấp).</summary>
+    public AiTutorOptions Tutor { get; set; } = new();
 
     public static readonly string[] Providers = ["anthropic", "fake"];
     public static readonly string[] Efforts = ["low", "medium", "high"];
@@ -71,15 +73,47 @@ public sealed class AiOptions
         if (MonthlyBudgetUsd is < 0 or > 10000) throw new InvalidOperationException("Ai:MonthlyBudgetUsd phải từ 0 đến 10000.");
         if (PerUserDailyLimit is < 0 or > 10000) throw new InvalidOperationException("Ai:PerUserDailyLimit phải từ 0 đến 10000.");
         if (InputUsdPerMTok < 0 || OutputUsdPerMTok < 0 || CacheReadUsdPerMTok < 0) throw new InvalidOperationException("Ai: đơn giá không được âm.");
+        (Tutor ?? throw new InvalidOperationException("Ai:Tutor không hợp lệ.")).Validate();
         return this;
     }
 }
 
-/// <summary>Lỗi có mã (trả cho client) khi gọi AI: AI_REFUSED, AI_TRUNCATED, AI_BAD_OUTPUT, AI_UPSTREAM, AI_TIMEOUT.</summary>
-public sealed class AiGatewayException(string code, string? detail = null) : Exception(detail ?? code)
+/// <summary>To-be T28 (Q28-7 a): "Ai:Tutor" — model, effort, giới hạn lượt sinh mới mỗi học viên mỗi ngày, đơn giá.</summary>
+public sealed class AiTutorOptions
+{
+    public string Model { get; set; } = "claude-sonnet-5-5";
+    public string Effort { get; set; } = "low";
+    public int MaxOutputTokens { get; set; } = 4000;
+    public bool UseServerFallback { get; set; } = true;
+    /// <summary>Lượt sinh MỚI (gọi AI thật) mỗi học viên mỗi ngày UTC; trúng cache không tính.</summary>
+    public int PerStudentDailyLimit { get; set; } = 20;
+    public decimal InputUsdPerMTok { get; set; } = 2m;
+    public decimal OutputUsdPerMTok { get; set; } = 10m;
+    public decimal CacheReadUsdPerMTok { get; set; } = 0.2m;
+
+    public AiTutorOptions Validate()
+    {
+        if (!AiOptions.Efforts.Contains(Effort)) throw new InvalidOperationException("Ai:Tutor:Effort phải là low, medium hoặc high.");
+        if (string.IsNullOrWhiteSpace(Model) || Model.Length > 100) throw new InvalidOperationException("Ai:Tutor:Model không hợp lệ.");
+        if (MaxOutputTokens is < 1000 or > 64000) throw new InvalidOperationException("Ai:Tutor:MaxOutputTokens phải từ 1000 đến 64000.");
+        if (PerStudentDailyLimit is < 0 or > 10000) throw new InvalidOperationException("Ai:Tutor:PerStudentDailyLimit phải từ 0 đến 10000.");
+        if (InputUsdPerMTok < 0 || OutputUsdPerMTok < 0 || CacheReadUsdPerMTok < 0) throw new InvalidOperationException("Ai:Tutor: đơn giá không được âm.");
+        return this;
+    }
+}
+
+/// <summary>
+/// Lỗi có mã (trả cho client) khi gọi AI: AI_REFUSED, AI_TRUNCATED, AI_BAD_OUTPUT, AI_UPSTREAM, AI_TIMEOUT.
+/// Review T28 R1: Usage khác null khi nhà cung cấp đã trả lời (đã tính tiền) nhưng kết quả không dùng được (từ chối / bị cắt / sai khuôn).
+/// </summary>
+public sealed class AiGatewayException(string code, string? detail = null, AiCallUsage? usage = null) : Exception(detail ?? code)
 {
     public string Code { get; } = code;
+    public AiCallUsage? Usage { get; } = usage;
 }
+
+/// <summary>Token đã bị tính tiền của một lần gọi.</summary>
+public sealed record AiCallUsage(string Model, int InputTokens, int OutputTokens, int CacheReadTokens);
 
 /// <summary>Một phương án gửi cho AI. Chỉ chữ — không ảnh, không dữ liệu học viên (Q27-9 a).</summary>
 public sealed record AiOptionInput(int AnswerId, string Content, bool IsCorrect, string? Misconception);
@@ -97,6 +131,9 @@ public interface IAiGateway
     /// <summary>Sinh nháp lời giải cho các phương án. Lỗi → <see cref="AiGatewayException"/>.</summary>
     Task<AiCallResult<IReadOnlyList<AiOptionExplanation>>> GenerateOptionExplanationsAsync(OptionExplanationRequest request,
         CancellationToken ct = default);
+
+    /// <summary>To-be T28: sinh 3 nấc gia sư cho một câu học viên làm sai. Lỗi → <see cref="AiGatewayException"/>.</summary>
+    Task<AiCallResult<TutorHint>> GenerateTutorHintAsync(TutorHintRequest request, CancellationToken ct = default);
 }
 
 /// <summary>To-be T27: prompt và schema đầu ra (đổi nội dung prompt → tăng phiên bản để cache không trả kết quả cũ).</summary>
@@ -120,7 +157,7 @@ public static class AiPrompts
         "<cau_hoi>\n" + EscapeTags(AiInputHash.CanonicalJson(request, null, null)) + "\n</cau_hoi>";
 
     // Review N3: nội dung câu không được đóng sớm thẻ <cau_hoi> — escape < > theo JSON (< / >), dữ liệu không đổi nghĩa
-    private static string EscapeTags(string json) => json.Replace("<", "\\u003c").Replace(">", "\\u003e");
+    internal static string EscapeTags(string json) => json.Replace("<", "\\u003c").Replace(">", "\\u003e");
 
     /// <summary>JSON Schema cho structured output: {"options":[{"answerId":int,"explanation":string}]}.</summary>
     public const string OptionExplanationSchema =
@@ -159,6 +196,11 @@ public static class AiInputHash
 public static class AiCost
 {
     public static long MicroUsd(AiOptions o, int inputTokens, int outputTokens, int cacheReadTokens) =>
+        (long)Math.Ceiling(Math.Max(0, inputTokens) * o.InputUsdPerMTok + Math.Max(0, outputTokens) * o.OutputUsdPerMTok +
+            Math.Max(0, cacheReadTokens) * o.CacheReadUsdPerMTok);
+
+    /// <summary>To-be T28: chi phí gia sư theo đơn giá của Ai:Tutor.</summary>
+    public static long MicroUsd(AiTutorOptions o, int inputTokens, int outputTokens, int cacheReadTokens) =>
         (long)Math.Ceiling(Math.Max(0, inputTokens) * o.InputUsdPerMTok + Math.Max(0, outputTokens) * o.OutputUsdPerMTok +
             Math.Max(0, cacheReadTokens) * o.CacheReadUsdPerMTok);
 

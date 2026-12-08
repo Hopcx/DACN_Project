@@ -28,6 +28,9 @@ namespace Project.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ApprovedContentJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("CacheReadTokens")
                         .HasColumnType("int");
 
@@ -80,6 +83,11 @@ namespace Project.Infrastructure.Migrations
                     b.Property<Guid?>("ReviewedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("SelectionKey")
+                        .HasMaxLength(400)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(400)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -95,13 +103,69 @@ namespace Project.Infrastructure.Migrations
 
                     b.HasIndex("QuestionId", "InputHash");
 
+                    b.HasIndex("QuestionId", "Kind", "SelectionKey");
+
                     b.ToTable("AiArtifacts", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AiArtifacts_Kind", "[Kind] IN (N'optionExplanation')");
+                            t.HasCheckConstraint("CK_AiArtifacts_Kind", "[Kind] IN (N'optionExplanation',N'tutorHint')");
 
-                            t.HasCheckConstraint("CK_AiArtifacts_Status", "[Status] IN (N'draft',N'approved',N'rejected')");
+                            t.HasCheckConstraint("CK_AiArtifacts_Status", "[Status] IN (N'draft',N'approved',N'rejected',N'flagged',N'hidden')");
 
                             t.HasCheckConstraint("CK_AiArtifacts_Tokens", "[InputTokens] >= 0 AND [OutputTokens] >= 0 AND [CacheReadTokens] >= 0 AND [CostMicroUsd] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.AiTutorEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("ArtifactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ContextId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("QuestionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("SubjectId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArtifactId");
+
+                    b.HasIndex("QuestionId");
+
+                    b.HasIndex("SubjectId", "AtUtc");
+
+                    b.HasIndex("UserId", "QuestionId", "Source", "Action");
+
+                    b.ToTable("AiTutorEvents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AiTutorEvents_Action", "[Action] IN (N'shown',N'opened',N'level2',N'level3',N'helpful',N'notHelpful',N'report')");
+
+                            t.HasCheckConstraint("CK_AiTutorEvents_Source", "[Source] IN (N'practice',N'practiceReview',N'examReview',N'notebook')");
                         });
                 });
 
@@ -2372,6 +2436,26 @@ namespace Project.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ReviewedBy")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.AiTutorEvent", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.AiArtifact", null)
+                        .WithMany()
+                        .HasForeignKey("ArtifactId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Project.Domain.Entities.Question", null)
+                        .WithMany()
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Project.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Project.Domain.Entities.Answer", b =>
