@@ -96,6 +96,7 @@ namespace Project.Api
                 // Provider "fake" (không gọi mạng) chỉ cho phép ở Development — dùng cho test/UAT.
                 builder.Services.AddSingleton(Project.Api.Services.Ai.AiSetup.Create(builder.Configuration, builder.Environment));
                 builder.Services.AddScoped<Project.Api.Services.Ai.AiExplanationStore>();
+                builder.Services.AddScoped<Project.Api.Services.Ai.AiTutorService>();   // To-be T28
                 builder.Services.AddScoped<Project.Application.Interfaces.Services.IExamVariantService, Project.Api.Services.ExamVariantStore>();
                 builder.Services.AddSingleton<IVerificationEmailSender, VerificationEmailSender>();
                 builder.Services.AddHostedService<ExpiredAccessTokenCleanupService>();
@@ -134,9 +135,13 @@ namespace Project.Api
                             message = "Bạn thao tác quá nhanh. Vui lòng đợi khoảng 1 phút rồi thử lại."
                         }, token);
                     };
+                    // To-be T28 (Q28-11 a): hạn mức đăng nhập/đăng ký cấu hình được (mặc định 5/phút/IP — production giữ nguyên);
+                    // API test đặt cao để UAT không phải nghỉ 60 giây giữa các smoke
+                    var authPublicLimit = builder.Configuration.GetValue("RateLimit:AuthPublicPermitLimit", 5);
+                    if (authPublicLimit is < 1 or > 100000) throw new InvalidOperationException("RateLimit:AuthPublicPermitLimit phải từ 1 đến 100000.");
                     options.AddPolicy("auth-public", context => RateLimitPartition.GetFixedWindowLimiter(
                         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                        _ => new FixedWindowRateLimiterOptions { PermitLimit = authPublicLimit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
                     // Refresh/logout: hạn mức theo phiên (refresh cookie) + trần theo IP. Xem SessionRateLimits.
                     var sessionLimits = SessionRateLimits.Read(builder.Configuration);
                     options.AddPolicy("auth-session", context => SessionRateLimits.SessionPolicy(context, sessionLimits));

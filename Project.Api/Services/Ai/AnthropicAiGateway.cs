@@ -10,6 +10,7 @@ namespace Project.Api.Services.Ai;
 /// To-be T27 (Q27-2 a): gọi Claude qua SDK C# chính thức (NuGet Anthropic). Structured output theo JSON Schema; fallback phía server
 /// khi model từ chối (nếu bật); refusal / max_tokens / lỗi mạng → <see cref="AiGatewayException"/> có mã, không lưu nháp hỏng.
 /// Khóa API do người gọi truyền vào (đọc từ cấu hình ANTHROPIC_API_KEY) — không ghi log.
+/// To-be T28: gia sư AI dùng cùng client với model / effort / số token riêng (Ai:Tutor).
 /// </summary>
 public sealed class AnthropicAiGateway : IAiGateway
 {
@@ -23,25 +24,26 @@ public sealed class AnthropicAiGateway : IAiGateway
         _client = new AnthropicClient { ApiKey = apiKey, Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds), MaxRetries = 0 };
     }
 
-    public async Task<AiCallResult<IReadOnlyList<AiOptionExplanation>>> GenerateOptionExplanationsAsync(OptionExplanationRequest request,
-        CancellationToken ct = default)
+    private sealed record Call(string Model, string Effort, int MaxTokens, bool Fallback, string System, string User, string Schema);
+
+    private async Task<(string Text, string Model, int Input, int Output, int CacheRead)> SendAsync(Call call, CancellationToken ct)
     {
         var parameters = new MessageCreateParams
         {
-            Model = _options.Model,
-            MaxTokens = _options.MaxOutputTokens,
-            System = AiPrompts.OptionExplanationSystem,
-            Messages = [new BetaUserMessageParam { Content = AiPrompts.OptionExplanationUser(request) }],
+            Model = call.Model,
+            MaxTokens = call.MaxTokens,
+            System = call.System,
+            Messages = [new BetaUserMessageParam { Content = call.User }],
             OutputConfig = new BetaOutputConfig
             {
-                Effort = _options.Effort switch { "low" => Effort.Low, "high" => Effort.High, _ => Effort.Medium },
+                Effort = call.Effort switch { "low" => Effort.Low, "high" => Effort.High, _ => Effort.Medium },
                 Format = new BetaJsonOutputFormat
                 {
-                    Schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(AiPrompts.OptionExplanationSchema)!
+                    Schema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(call.Schema)!
                 }
             },
         };
-        if (_options.UseServerFallback)
+        if (call.Fallback)
             parameters = parameters with { Betas = ["server-side-fallback-2026-07-01"], Fallbacks = new Default() };
 
         BetaMessage response;
@@ -53,13 +55,41 @@ public sealed class AnthropicAiGateway : IAiGateway
         catch (Exception e) when (e is not OperationCanceledException and not AiGatewayException)
         { throw new AiGatewayException("AI_UPSTREAM", e.GetType().Name); }   // lỗi IO/dữ liệu khác của SDK → 502 thay vì 500
 
-        var stop = response.StopReason?.Raw();
-        if (stop == "refusal") throw new AiGatewayException("AI_REFUSED");
-        if (stop == "max_tokens") throw new AiGatewayException("AI_TRUNCATED");
-        var text = string.Concat(response.Content.Select(b => b.Value).OfType<BetaTextBlock>().Select(b => b.Text));
-        var items = AiOutput.ParseOptionExplanations(text, request.Options.Select(x => x.AnswerId).ToList());
         var usage = response.Usage;
-        return new AiCallResult<IReadOnlyList<AiOptionExplanation>>(items, response.Model?.Raw() ?? _options.Model,
-            (int)usage.InputTokens, (int)usage.OutputTokens, (int)(usage.CacheReadInputTokens ?? 0));
+        var billed = new AiCallUsage(response.Model?.Raw() ?? call.Model, (int)usage.InputTokens, (int)usage.OutputTokens,
+            (int)(usage.CacheReadInputTokens ?? 0));
+        var stop = response.StopReason?.Raw();
+        // Review T28 R1: đã tính tiền → lỗi mang theo token để người gọi ghi chi phí
+        if (stop == "refusal") throw new AiGatewayException("AI_REFUSED", usage: billed);
+        if (stop == "max_tokens") throw new AiGatewayException("AI_TRUNCATED", usage: billed);
+        var text = string.Concat(response.Content.Select(b => b.Value).OfType<BetaTextBlock>().Select(b => b.Text));
+        return (text, billed.Model, billed.InputTokens, billed.OutputTokens, billed.CacheReadTokens);
+    }
+
+    /// <summary>Phân tích đầu ra; sai khuôn → AI_BAD_OUTPUT kèm token đã tính tiền.</summary>
+    private static T ParseBilled<T>(Func<T> parse, string model, int input, int output, int cacheRead)
+    {
+        try { return parse(); }
+        catch (AiGatewayException e) when (e.Usage == null)
+        { throw new AiGatewayException(e.Code, e.Message, new AiCallUsage(model, input, output, cacheRead)); }
+    }
+
+    public async Task<AiCallResult<IReadOnlyList<AiOptionExplanation>>> GenerateOptionExplanationsAsync(OptionExplanationRequest request,
+        CancellationToken ct = default)
+    {
+        var r = await SendAsync(new Call(_options.Model, _options.Effort, _options.MaxOutputTokens, _options.UseServerFallback,
+            AiPrompts.OptionExplanationSystem, AiPrompts.OptionExplanationUser(request), AiPrompts.OptionExplanationSchema), ct);
+        var items = ParseBilled(() => AiOutput.ParseOptionExplanations(r.Text, request.Options.Select(x => x.AnswerId).ToList()),
+            r.Model, r.Input, r.Output, r.CacheRead);
+        return new AiCallResult<IReadOnlyList<AiOptionExplanation>>(items, r.Model, r.Input, r.Output, r.CacheRead);
+    }
+
+    public async Task<AiCallResult<TutorHint>> GenerateTutorHintAsync(TutorHintRequest request, CancellationToken ct = default)
+    {
+        var t = _options.Tutor;
+        var r = await SendAsync(new Call(t.Model, t.Effort, t.MaxOutputTokens, t.UseServerFallback,
+            AiTutorPrompts.System, AiTutorPrompts.User(request), AiTutorPrompts.Schema), ct);
+        var hint = ParseBilled(() => AiTutorOutput.Parse(r.Text), r.Model, r.Input, r.Output, r.CacheRead);
+        return new AiCallResult<TutorHint>(hint, r.Model, r.Input, r.Output, r.CacheRead);
     }
 }

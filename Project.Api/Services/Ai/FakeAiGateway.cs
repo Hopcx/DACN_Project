@@ -35,5 +35,32 @@ public sealed class FakeAiGateway : IAiGateway
             })
         });
 
+    /// <summary>
+    /// To-be T28: gia sư giả — "[ai-refuse]" → AI_REFUSED (đã tính 800 vào / 20 ra), "[ai-bad]" → AI_BAD_OUTPUT (800 / 400);
+    /// thành công 800 vào / 400 ra.
+    /// </summary>
+    public Task<AiCallResult<TutorHint>> GenerateTutorHintAsync(TutorHintRequest request, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _calls);
+        if (request.Content.Contains("[ai-refuse]", StringComparison.Ordinal))
+            throw new AiGatewayException("AI_REFUSED", usage: new AiCallUsage(ModelName, 800, 20, 0));
+        var selected = request.Options.Where(x => x.Selected).Select(x => Short(x.Content)).ToList();
+        var chosen = selected.Count == 0 ? "không chọn phương án nào" : "chọn \"" + string.Join("\", \"", selected) + "\"";
+        var json = request.Content.Contains("[ai-bad]", StringComparison.Ordinal)
+            ? "{\"hint\":\"\",\"misconception\":\"\",\"explanation\":\"\",\"selfCheck\":\"\"}"
+            : System.Text.Json.JsonSerializer.Serialize(new
+            {
+                hint = $"[Thử nghiệm] Nấc 1: bạn đã {chosen}. Hãy đọc lại yêu cầu của câu hỏi.",
+                misconception = "[Thử nghiệm] Nấc 2: " + (request.Options.FirstOrDefault(x => x.Selected && x.Misconception != null)?.Misconception
+                    ?? "có thể bạn đã nhầm khái niệm chính của câu."),
+                explanation = "[Thử nghiệm] Nấc 3: đáp án đúng là " + string.Join(", ", request.Options.Where(x => x.IsCorrect).Select(x => Short(x.Content))) + ".",
+                selfCheck = "[Thử nghiệm] Tự kiểm tra: bạn sẽ giải thích lại câu này thế nào?"
+            });
+        TutorHint hint;
+        try { hint = AiTutorOutput.Parse(json); }
+        catch (AiGatewayException e) { throw new AiGatewayException(e.Code, usage: new AiCallUsage(ModelName, 800, 400, 0)); }
+        return Task.FromResult(new AiCallResult<TutorHint>(hint, ModelName, 800, 400, 0));
+    }
+
     private static string Short(string s) => s.Length <= 40 ? s : s[..40] + "…";
 }

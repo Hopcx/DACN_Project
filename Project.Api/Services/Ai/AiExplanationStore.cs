@@ -49,7 +49,7 @@ public sealed class AiExplanationStore
         await _db.AiArtifacts.Where(x => x.CreatedAtUtc >= MonthStart(now)).SumAsync(x => (long?)x.CostMicroUsd) ?? 0;
 
     private async Task<int> TodayUsedAsync(Guid actor, DateTime now) =>
-        await _db.AiArtifacts.CountAsync(x => x.CreatedBy == actor && x.CreatedAtUtc >= now.Date);
+        await _db.AiArtifacts.CountAsync(x => x.CreatedBy == actor && x.Kind == AiArtifact.KindOptionExplanation && x.CreatedAtUtc >= now.Date);
 
     public async Task<AiStatusView> StatusAsync(Guid actor, bool admin)
     {
@@ -109,7 +109,7 @@ public sealed class AiExplanationStore
             // Cache (Q27-8 a): cùng đầu vào + model + phiên bản prompt và nháp còn chờ duyệt → trả lại, không gọi AI, không tính hạn mức.
             // Bản đã duyệt/bỏ không dùng lại (review R1): hash không gồm lời giải hiện có; trả bản đã duyệt sẽ khóa giảng viên ở 409.
             var hit = await _db.AiArtifacts.AsNoTracking()
-                .Where(x => x.QuestionId == questionId && x.InputHash == hash && x.Status == AiArtifact.StatusDraft)
+                .Where(x => x.QuestionId == questionId && x.Kind == AiArtifact.KindOptionExplanation && x.InputHash == hash && x.Status == AiArtifact.StatusDraft)
                 .OrderByDescending(x => x.CreatedAtUtc).FirstOrDefaultAsync(ct);
             if (hit != null) return View(hit, true);
             if (allowCall != null && !allowCall()) throw new AiRequestException(429, "AI_RATE_LIMITED");
@@ -140,7 +140,7 @@ public sealed class AiExplanationStore
     public async Task<AiArtifactView?> LatestDraftAsync(int questionId)
     {
         await LoadQuestionAsync(questionId);
-        var row = await _db.AiArtifacts.AsNoTracking().Where(x => x.QuestionId == questionId && x.Status == AiArtifact.StatusDraft)
+        var row = await _db.AiArtifacts.AsNoTracking().Where(x => x.QuestionId == questionId && x.Kind == AiArtifact.KindOptionExplanation && x.Status == AiArtifact.StatusDraft)
             .OrderByDescending(x => x.CreatedAtUtc).FirstOrDefaultAsync();
         return row == null ? null : View(row, false);
     }
@@ -171,7 +171,7 @@ public sealed class AiExplanationStore
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         var artifact = await _db.AiArtifacts.FromSqlInterpolated($"SELECT * FROM dbo.AiArtifacts WITH (UPDLOCK, ROWLOCK) WHERE Id = {artifactId}")
             .FirstOrDefaultAsync();
-        if (artifact == null) throw new AiRequestException(404, "AI_ARTIFACT_NOT_FOUND");
+        if (artifact == null || artifact.Kind != AiArtifact.KindOptionExplanation) throw new AiRequestException(404, "AI_ARTIFACT_NOT_FOUND");
         if (artifact.Status != AiArtifact.StatusDraft) throw new AiRequestException(409, "AI_ARTIFACT_NOT_DRAFT");
         // Review N1: khóa câu như SetExplanationsAsync để không chen với PUT câu hỏi đang dựng lại đáp án
         await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM dbo.Questions WITH (UPDLOCK, ROWLOCK) WHERE Id = {artifact.QuestionId}");
@@ -194,7 +194,8 @@ public sealed class AiExplanationStore
 
     public async Task<int> RejectAsync(Guid artifactId, Guid actor)
     {
-        var questionId = await _db.AiArtifacts.Where(x => x.Id == artifactId).Select(x => (int?)x.QuestionId).FirstOrDefaultAsync();
+        var questionId = await _db.AiArtifacts.Where(x => x.Id == artifactId && x.Kind == AiArtifact.KindOptionExplanation)
+            .Select(x => (int?)x.QuestionId).FirstOrDefaultAsync();
         if (questionId == null) throw new AiRequestException(404, "AI_ARTIFACT_NOT_FOUND");
         var now = DateTime.UtcNow;
         var changed = await _db.AiArtifacts.Where(x => x.Id == artifactId && x.Status == AiArtifact.StatusDraft)
@@ -232,8 +233,8 @@ public sealed class AiExplanationStore
         var now = DateTime.UtcNow;
         var start = MonthStart(now);
         var rows = await _db.AiArtifacts.AsNoTracking().Where(x => x.CreatedAtUtc >= start)
-            .GroupBy(x => new { x.Model, x.Status })
-            .Select(g => new { g.Key.Model, g.Key.Status, Calls = g.Count(), Cost = g.Sum(x => x.CostMicroUsd),
+            .GroupBy(x => new { x.Model, x.Status, x.Kind })
+            .Select(g => new { g.Key.Model, g.Key.Status, g.Key.Kind, Calls = g.Count(), Cost = g.Sum(x => x.CostMicroUsd),
                 Input = g.Sum(x => (long)x.InputTokens), Output = g.Sum(x => (long)x.OutputTokens) })
             .ToListAsync();
         var spent = rows.Sum(x => x.Cost);
@@ -241,9 +242,13 @@ public sealed class AiExplanationStore
         {
             month = start.ToString("yyyy-MM"), enabled = _ai.Enabled, model = _ai.Options.Model,
             budgetUsd = _ai.Options.MonthlyBudgetUsd, spentUsd = AiCost.Usd(spent), calls = rows.Sum(x => x.Calls),
-            drafts = rows.Where(x => x.Status == AiArtifact.StatusDraft).Sum(x => x.Calls),
-            approved = rows.Where(x => x.Status == AiArtifact.StatusApproved).Sum(x => x.Calls),
-            rejected = rows.Where(x => x.Status == AiArtifact.StatusRejected).Sum(x => x.Calls),
+            // T27: đếm nháp lời giải phương án; T28: gia sư AI tách riêng (tutorCalls / tutorCostUsd)
+            drafts = rows.Where(x => x.Kind == AiArtifact.KindOptionExplanation && x.Status == AiArtifact.StatusDraft).Sum(x => x.Calls),
+            approved = rows.Where(x => x.Kind == AiArtifact.KindOptionExplanation && x.Status == AiArtifact.StatusApproved).Sum(x => x.Calls),
+            rejected = rows.Where(x => x.Kind == AiArtifact.KindOptionExplanation && x.Status == AiArtifact.StatusRejected).Sum(x => x.Calls),
+            tutorModel = _ai.Options.Tutor.Model,
+            tutorCalls = rows.Where(x => x.Kind == AiArtifact.KindTutorHint).Sum(x => x.Calls),
+            tutorCostUsd = AiCost.Usd(rows.Where(x => x.Kind == AiArtifact.KindTutorHint).Sum(x => x.Cost)),
             byModel = rows.GroupBy(x => x.Model).Select(g => new { model = g.Key, calls = g.Sum(x => x.Calls), costUsd = AiCost.Usd(g.Sum(x => x.Cost)),
                 inputTokens = g.Sum(x => x.Input), outputTokens = g.Sum(x => x.Output) }).OrderByDescending(x => x.costUsd).ToList()
         };
