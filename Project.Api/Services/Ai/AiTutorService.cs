@@ -341,7 +341,7 @@ public sealed class AiTutorService
     {
         var a = await _db.AiArtifacts.FirstOrDefaultAsync(x => x.Id == id && x.Kind == AiArtifact.KindTutorHint);
         if (a == null || AiTutorOutput.ErrorCode(a.ContentJson) != null) throw new AiRequestException(404, "AI_ARTIFACT_NOT_FOUND");
-        await EnsureQuestionAsync(a.QuestionId);
+        await EnsureQuestionAsync(a.QuestionId!.Value);
         return a;
     }
 
@@ -389,7 +389,7 @@ public sealed class AiTutorService
         a.Status = AiArtifact.StatusApproved;
         a.ReviewedBy = actor; a.ReviewedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return a.QuestionId;
+        return a.QuestionId!.Value;
     }
 
     /// <summary>Ẩn hẳn: không đến học viên, cùng lựa chọn không sinh lại (học viên thấy lời giải tĩnh).</summary>
@@ -399,7 +399,7 @@ public sealed class AiTutorService
         a.Status = AiArtifact.StatusHidden;
         a.ReviewedBy = actor; a.ReviewedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return a.QuestionId;
+        return a.QuestionId!.Value;
     }
 
     /// <summary>

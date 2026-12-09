@@ -48,6 +48,8 @@ public sealed class AiOptions
     /// <summary>low | medium | high (Opus 5.5 luôn có thinking; effort là nút điều chỉnh duy nhất).</summary>
     public string Effort { get; set; } = "medium";
     public int MaxOutputTokens { get; set; } = 8000;
+    /// <summary>To-be T29 (Q29-12 a): số token đầu ra tối đa khi AI soạn nháp câu (nhiều câu mỗi lần gọi).</summary>
+    public int QuestionDraftMaxOutputTokens { get; set; } = 12000;
     public int TimeoutSeconds { get; set; } = 90;
     /// <summary>Fallback phía server khi model từ chối (Opus 5.5 / Sonnet 5.5). Đặt false khi dùng Haiku (không hỗ trợ).</summary>
     public bool UseServerFallback { get; set; } = true;
@@ -69,6 +71,7 @@ public sealed class AiOptions
         if (!Efforts.Contains(Effort)) throw new InvalidOperationException("Ai:Effort phải là low, medium hoặc high.");
         if (string.IsNullOrWhiteSpace(Model) || Model.Length > 100) throw new InvalidOperationException("Ai:Model không hợp lệ.");
         if (MaxOutputTokens is < 1000 or > 64000) throw new InvalidOperationException("Ai:MaxOutputTokens phải từ 1000 đến 64000.");
+        if (QuestionDraftMaxOutputTokens is < 1000 or > 64000) throw new InvalidOperationException("Ai:QuestionDraftMaxOutputTokens phải từ 1000 đến 64000.");
         if (TimeoutSeconds is < 10 or > 600) throw new InvalidOperationException("Ai:TimeoutSeconds phải từ 10 đến 600.");
         if (MonthlyBudgetUsd is < 0 or > 10000) throw new InvalidOperationException("Ai:MonthlyBudgetUsd phải từ 0 đến 10000.");
         if (PerUserDailyLimit is < 0 or > 10000) throw new InvalidOperationException("Ai:PerUserDailyLimit phải từ 0 đến 10000.");
@@ -134,6 +137,9 @@ public interface IAiGateway
 
     /// <summary>To-be T28: sinh 3 nấc gia sư cho một câu học viên làm sai. Lỗi → <see cref="AiGatewayException"/>.</summary>
     Task<AiCallResult<TutorHint>> GenerateTutorHintAsync(TutorHintRequest request, CancellationToken ct = default);
+
+    /// <summary>To-be T29: soạn nháp câu hỏi loại 1–3 cho một ô chương × mức độ. Lỗi → <see cref="AiGatewayException"/>.</summary>
+    Task<AiCallResult<IReadOnlyList<AiDraftQuestion>>> GenerateQuestionDraftsAsync(QuestionDraftRequest request, CancellationToken ct = default);
 }
 
 /// <summary>To-be T27: prompt và schema đầu ra (đổi nội dung prompt → tăng phiên bản để cache không trả kết quả cũ).</summary>

@@ -125,6 +125,8 @@ SELECT CONCAT(@s,'|',@e,'|',@class,'|',@q1,'|',@q2,'|',@live);
 finally {
     function Clean([string]$query) { try { Sql $query | Out-Null } catch { Write-Warning "Dọn lỗi: $($_.Exception.Message)" } }
     $users = (@($seed, $admin) | ForEach-Object { "'$_'" }) -join ','
+    # T28: trang xem lại ghi AiTutorEvents ("shown") — xóa trước câu/người dùng (khóa ngoại)
+    Clean "DELETE te FROM dbo.AiTutorEvents te JOIN dbo.Questions q ON q.Id=te.QuestionId WHERE q.SubjectId=$subject; DELETE dbo.AiTutorEvents WHERE UserId IN ($users);"
     Clean "DELETE dbo.ReviewCardSources WHERE UserId IN ($users); DELETE dbo.ReviewCards WHERE UserId IN ($users);
       DELETE dbo.QuestionOutcomes WHERE UserId IN ($users); DELETE dbo.ReviewFlags WHERE UserId IN ($users); DELETE dbo.PracticeSessions WHERE UserId IN ($users);"
     if ($exam -gt 0) { Clean "DELETE dbo.ExamAttemptSubmissions WHERE ExamAttemptId IN (SELECT Id FROM dbo.ExamAttempts WHERE ExamId=$exam);

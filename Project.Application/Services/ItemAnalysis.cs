@@ -58,6 +58,10 @@ public static class ItemAnalysis
     public const string SuspectKey = "suspectKey";
     public const string IneffectiveDistractor = "ineffectiveDistractor";
     public const string LowData = "lowData";
+    /// <summary>To-be T29 (Q29-11 a): câu AI (đã duyệt) đủ dữ liệu mà phân biệt yếu / đáp án nghi sai / quá dễ → cần xem lại.</summary>
+    public const string AiReview = "aiReview";
+    public static readonly string[] AiReviewFlags = [WeakDiscrimination, SuspectKey, TooEasy];
+    public static bool NeedsAiReview(IReadOnlyCollection<string> flags, bool lowData) => !lowData && flags.Any(AiReviewFlags.Contains);
     public const double Z95 = 1.959963984540054;
     public const int MaxWrongTexts = 3;
 

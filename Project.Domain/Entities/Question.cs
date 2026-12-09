@@ -56,6 +56,9 @@ namespace Project.Domain.Entities
 
         [NotMapped]
         public bool IsUsedInExam { get; set; }
+        /// <summary>To-be T29: nguồn AI — "aiDraft" (AI soạn, chờ duyệt), "ai" (AI soạn, đã duyệt), null (người viết). Không lưu DB.</summary>
+        [NotMapped]
+        public string? AiOrigin { get; set; }
 
         /// <summary>T19 (nợ L2): trạng thái trước khi sửa (chỉ có sau SaveWithAnswersAsync với id); không lưu DB.</summary>
         [NotMapped]
