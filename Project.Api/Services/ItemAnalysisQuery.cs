@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Project.Application.Services;
+using Project.Domain.Entities;
 using Project.Infrastructure.Persistence;
 
 namespace Project.Api.Services;
@@ -13,7 +14,8 @@ public sealed record ItemDistractorView(int AnswerId, string Content, int Count,
 
 public sealed record ItemAnalysisItemView(int QuestionId, string Content, bool Hidden, string? ChapterName, string? Level, int Answers,
     decimal P, decimal PLow, decimal PHigh, decimal? Discrimination, decimal? IndexD, decimal? KeyUpperRate, decimal? KeyLowerRate,
-    int GroupSize, IReadOnlyList<ItemDistractorView> Distractors, IReadOnlyList<ItemWrongText> WrongTexts, IReadOnlyList<string> Flags, bool LowData);
+    int GroupSize, IReadOnlyList<ItemDistractorView> Distractors, IReadOnlyList<ItemWrongText> WrongTexts, IReadOnlyList<string> Flags, bool LowData,
+    bool AiOrigin = false);   // To-be T29 (Q29-11 a): câu do AI soạn (đã duyệt) — cờ aiReview khi hậu kiểm không đạt
 
 public sealed record ItemAnalysisScheduleView(int Id, string Label);
 
@@ -61,7 +63,7 @@ public sealed class ItemAnalysisQuery
         ClassRankingData? ranking = null, bool useCache = true)
     {
         var key = $"item-analysis:class:{classId}:{scheduleId?.ToString() ?? "all"}";
-        if (useCache && _options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return new(await WithMisconceptionsAsync(cached!, ct), null);
+        if (useCache && _options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return new(await DecorateAsync(cached!, ct), null);
         var data = ranking ?? await _ranking.LoadAsync(classId, ct);
         if (data == null) return new(null, "CLASS_TOO_LARGE");
         var schedules = data.Schedules.Where(s => s.Counted)
@@ -71,10 +73,59 @@ public sealed class ItemAnalysisQuery
         var attempts = data.ChosenAttempts.Where(x => scheduleId == null || x.Key.ScheduleId == scheduleId).Select(x => x.Value).Distinct().ToList();
         var view = await BuildAsync(attempts, classId, scheduleId, null, schedules, ct);
         if (_options.CacheSeconds > 0) _cache.Set(key, view, TimeSpan.FromSeconds(_options.CacheSeconds));
-        return new(await WithMisconceptionsAsync(view, ct), null);
+        return new(await DecorateAsync(view, ct), null);
     }
 
     /// <summary>To-be T24: gắn tên hiểu sai (mọi trạng thái, tên ẩn thêm hậu tố) vào phương án nhiễu theo liên kết hiện tại.</summary>
+    /// <summary>Gắn thông tin hiện tại (sau cache): nguồn AI (T29) rồi hiểu sai (T24).</summary>
+    private async Task<ItemAnalysisView> DecorateAsync(ItemAnalysisView view, CancellationToken ct) =>
+        await WithMisconceptionsAsync(await WithAiOriginAsync(view, ct), ct);
+
+    /// <summary>To-be T29: câu AI đã duyệt có trong danh sách.</summary>
+    public async Task<HashSet<int>> AiQuestionIdsAsync(IReadOnlyCollection<int> questionIds, CancellationToken ct = default)
+    {
+        if (questionIds.Count == 0) return [];
+        var ids = questionIds.ToList();
+        return (await _db.AiArtifacts.AsNoTracking()
+            .Where(a => a.Kind == AiArtifact.KindQuestionDraft && a.Status == AiArtifact.StatusApproved && a.QuestionId != null && ids.Contains(a.QuestionId.Value))
+            .Select(a => a.QuestionId!.Value).Distinct().ToListAsync(ct)).ToHashSet();
+    }
+
+    private async Task<ItemAnalysisView> WithAiOriginAsync(ItemAnalysisView view, CancellationToken ct)
+    {
+        var ai = await AiQuestionIdsAsync(view.Items.Select(x => x.QuestionId).ToList(), ct);
+        return view with
+        {
+            Items = view.Items.Select(item =>
+            {
+                var origin = ai.Contains(item.QuestionId);
+                var flags = item.Flags.Where(x => x != ItemAnalysis.AiReview).ToList();
+                if (origin && ItemAnalysis.NeedsAiReview(flags, item.LowData)) flags.Add(ItemAnalysis.AiReview);
+                return item with { AiOrigin = origin, Flags = flags };
+            }).ToList()
+        };
+    }
+
+    public const int MaxAttemptsPerSubject = 3000;
+
+    /// <summary>
+    /// To-be T29 (Q29-4 a): số liệu mọi câu của môn từ tối đa <see cref="MaxAttemptsPerSubject"/> lượt thi gần nhất (đã chốt, chưa hủy) —
+    /// p thực nghiệm cho bộ chọn câu và cờ hậu kiểm câu AI. Cache như phân tích lớp.
+    /// </summary>
+    public async Task<IReadOnlyList<ItemStat>> SubjectStatsAsync(int subjectId, CancellationToken ct = default)
+    {
+        var key = $"item-analysis:subject:{subjectId}";
+        if (_options.CacheSeconds > 0 && _cache.TryGetValue(key, out IReadOnlyList<ItemStat>? cached)) return cached!;
+        var attempts = await _db.QuestionOutcomes.AsNoTracking()
+            .Where(o => o.SourceKind == "exam" && o.SubjectId == subjectId &&
+                _db.ExamAttempts.Any(a => a.Id == o.SourceId && a.Submission != null && a.Submission.VoidedAtUtc == null))
+            .GroupBy(o => o.SourceId).Select(g => new { Id = g.Key, Finished = g.Max(o => o.FinishedAtUtc) })
+            .OrderByDescending(x => x.Finished).ThenBy(x => x.Id).Take(MaxAttemptsPerSubject).Select(x => x.Id).ToListAsync(ct);
+        var (_, stats) = await ComputeAsync(attempts, null, ct);
+        if (_options.CacheSeconds > 0) _cache.Set(key, stats, TimeSpan.FromSeconds(_options.CacheSeconds));
+        return stats;
+    }
+
     private async Task<ItemAnalysisView> WithMisconceptionsAsync(ItemAnalysisView view, CancellationToken ct)
     {
         var answerIds = view.Items.SelectMany(x => x.Distractors.Select(d => d.AnswerId)).Distinct().ToList();
@@ -99,7 +150,7 @@ public sealed class ItemAnalysisQuery
     {
         if (!await _db.Questions.AsNoTracking().AnyAsync(q => q.Id == questionId, ct)) return null;
         var key = $"item-analysis:question:{questionId}";
-        if (_options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return await WithMisconceptionsAsync(cached!, ct);
+        if (_options.CacheSeconds > 0 && _cache.TryGetValue(key, out ItemAnalysisView? cached)) return await DecorateAsync(cached!, ct);
         var attempts = await _db.QuestionOutcomes.AsNoTracking()
             .Where(o => o.SourceKind == "exam" && o.SourceQuestionId == questionId &&
                 _db.ExamAttempts.Any(a => a.Id == o.SourceId && a.Submission != null && a.Submission.VoidedAtUtc == null))
@@ -107,14 +158,20 @@ public sealed class ItemAnalysisQuery
             .OrderByDescending(x => x.Finished).ThenBy(x => x.Id).Take(MaxAttemptsPerQuestion).Select(x => x.Id).ToListAsync(ct);
         var view = await BuildAsync(attempts, null, null, questionId, [], ct);
         if (_options.CacheSeconds > 0) _cache.Set(key, view, TimeSpan.FromSeconds(_options.CacheSeconds));
-        return await WithMisconceptionsAsync(view, ct);
+        return await DecorateAsync(view, ct);
     }
 
     private async Task<ItemAnalysisView> BuildAsync(List<Guid> attempts, int? classId, int? scheduleId, int? questionId,
         IReadOnlyList<ItemAnalysisScheduleView> schedules, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var rows = attempts.Count == 0 ? []
+        var (rows, stats) = await ComputeAsync(attempts, questionId, ct);
+        return await FinishAsync(now, rows, stats, classId, scheduleId, questionId, schedules, ct);
+    }
+
+    private async Task<(List<Row> Rows, IReadOnlyList<ItemStat> Stats)> ComputeAsync(List<Guid> attempts, int? questionId, CancellationToken ct)
+    {
+        List<Row> rows = attempts.Count == 0 ? []
             : await _db.QuestionOutcomes.AsNoTracking().Where(o => o.SourceKind == "exam" && attempts.Contains(o.SourceId))
                 .Select(o => new Row(o.SourceId, o.SourceQuestionId, o.ChapterId, o.ExamScheduleId, o.ScoreFraction, o.SelectedAnswerIdsJson, o.AnswerText))
                 .ToListAsync(ct);
@@ -137,7 +194,12 @@ public sealed class ItemAnalysisQuery
         var responses = rows.Select(r => new ItemResponse(r.SourceId, r.SourceQuestionId, r.ScoreFraction,
             JsonSerializer.Deserialize<int[]>(r.SelectedAnswerIdsJson) ?? [], r.AnswerText)).ToList();
 
-        var stats = ItemAnalysis.Build(responses, itemOptions, _options);
+        return (rows, ItemAnalysis.Build(responses, itemOptions, _options));
+    }
+
+    private async Task<ItemAnalysisView> FinishAsync(DateTime now, List<Row> rows, IReadOnlyList<ItemStat> stats, int? classId, int? scheduleId,
+        int? questionId, IReadOnlyList<ItemAnalysisScheduleView> schedules, CancellationToken ct)
+    {
         if (questionId != null) stats = stats.Where(x => x.QuestionId == questionId).ToList();
         var truncated = stats.Count > MaxItems;
         stats = stats.Take(MaxItems).ToList();

@@ -40,6 +40,7 @@ IntegritySmoke.Run();   // T25
 AccommodationSmoke.Run();   // T26
 AiSmoke.Run();   // T27
 AiTutorSmoke.Run();   // T28
+BlueprintSmoke.Run();   // T29
 QuestionWorkbookSmoke.Run();
 QuestionExportSmoke.Run();
 AccountWorkbookSmoke.Run();

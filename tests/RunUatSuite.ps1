@@ -9,7 +9,7 @@ param(
 # G7 - bộ UAT tự động: chạy lần lượt các smoke hiện có (mỗi smoke tự tạo và dọn fixture theo tag), in bảng tổng kết.
 # Cần: API (Development) trỏ DB bản sao ở $BaseUrl, Vite HTTPS ở https://localhost:5173 (các smoke trình duyệt cố định cổng này;
 # $FrontendUrl chỉ dùng cho bước kiểm trước), sqlcmd, node, Chrome.
-# T27/T28: API phải chạy với Ai__Enabled=true, Ai__Provider=fake (cổng AI giả, không gọi Claude thật).
+# T27/T28/T29: API phải chạy với Ai__Enabled=true, Ai__Provider=fake (cổng AI giả, không gọi Claude thật).
 # Chạy nhanh (Q28-11): API đặt RateLimit__AuthPublicPermitLimit=1000 rồi gọi suite với -PauseSeconds 0 (mặc định 60 giây chờ giới hạn đăng nhập).
 # Không tự khởi động API/Vite. Chạy từ thư mục gốc DACN_Project. Exit code 1 nếu có smoke FAIL.
 $ErrorActionPreference = 'Stop'
@@ -50,6 +50,7 @@ $suite = @(
     @{ Name = 'TaskToBeT26AccommodationApiSmoke'; Browser = $false; Marker = 'TOBE_T26_ACCOMMODATION_SMOKE' },
     @{ Name = 'TaskToBeT27AiExplanationApiSmoke'; Browser = $false; Marker = 'TOBE_T27_AI_EXPLANATION_SMOKE' },
     @{ Name = 'TaskToBeT28AiTutorApiSmoke'; Browser = $false; Marker = 'TOBE_T28_AI_TUTOR_SMOKE' },
+    @{ Name = 'TaskToBeT29BlueprintApiSmoke'; Browser = $false; Marker = 'TOBE_T29_BLUEPRINT_SMOKE' },
     @{ Name = 'TaskP1RoleRegressionSmoke';     Browser = $true;  Marker = 'P1_ROLE_REGRESSION_SMOKE' },
     @{ Name = 'TaskP4FrontendSmoke';           Browser = $true;  Marker = 'P4_FRONTEND_SMOKE' },
     @{ Name = 'TaskToBeT7PracticeFrontendSmoke'; Browser = $true; Marker = 'TOBE_T7_PRACTICE_FRONTEND_SMOKE' },
@@ -66,6 +67,7 @@ $suite = @(
     @{ Name = 'TaskToBeT26AccommodationFrontendSmoke'; Browser = $true; Marker = 'TOBE_T26_ACCOMMODATION_FRONTEND_SMOKE' },
     @{ Name = 'TaskToBeT27AiExplanationFrontendSmoke'; Browser = $true; Marker = 'TOBE_T27_AI_EXPLANATION_FRONTEND_SMOKE' },
     @{ Name = 'TaskToBeT28AiTutorFrontendSmoke'; Browser = $true; Marker = 'TOBE_T28_AI_TUTOR_FRONTEND_SMOKE' },
+    @{ Name = 'TaskToBeT29BlueprintFrontendSmoke'; Browser = $true; Marker = 'TOBE_T29_BLUEPRINT_FRONTEND_SMOKE' },
     @{ Name = 'TaskSessionRateLimitApiSmoke';  Browser = $false; Marker = 'SESSION_RATE_LIMIT_SMOKE' }
 )
 if ($Only.Count -gt 0) { $suite = @($suite | Where-Object { $Only -contains $_.Name }) }

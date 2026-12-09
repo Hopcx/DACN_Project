@@ -11,6 +11,8 @@ namespace Project.Application.DTOs.QuestionDTO
         public int QuestionTypeId { get; set; }
         public int? QuestionLevelId { get; set; }
         public bool IsUsedInExam { get; set; }
+        // To-be T29: "aiDraft" (AI soạn, chờ duyệt) | "ai" (AI soạn, đã duyệt) | null
+        public string? AiOrigin { get; set; }
         /// <summary>T19 (nợ L2): trạng thái trước khi sửa, chỉ dùng nội bộ để phân loại audit — không trả cho client.</summary>
         [System.Text.Json.Serialization.JsonIgnore]
         public byte? PreviousStatus { get; set; }

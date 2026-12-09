@@ -84,6 +84,15 @@ public sealed class AnthropicAiGateway : IAiGateway
         return new AiCallResult<IReadOnlyList<AiOptionExplanation>>(items, r.Model, r.Input, r.Output, r.CacheRead);
     }
 
+    /// <summary>To-be T29 (Q29-12 a): cùng model/effort/ngân sách như T27, số token đầu ra riêng.</summary>
+    public async Task<AiCallResult<IReadOnlyList<AiDraftQuestion>>> GenerateQuestionDraftsAsync(QuestionDraftRequest request, CancellationToken ct = default)
+    {
+        var r = await SendAsync(new Call(_options.Model, _options.Effort, _options.QuestionDraftMaxOutputTokens, _options.UseServerFallback,
+            AiQuestionDraftPrompts.System, AiQuestionDraftPrompts.User(request), AiQuestionDraftPrompts.Schema), ct);
+        var items = ParseBilled(() => AiQuestionDraftOutput.Parse(r.Text, request), r.Model, r.Input, r.Output, r.CacheRead);
+        return new AiCallResult<IReadOnlyList<AiDraftQuestion>>(items, r.Model, r.Input, r.Output, r.CacheRead);
+    }
+
     public async Task<AiCallResult<TutorHint>> GenerateTutorHintAsync(TutorHintRequest request, CancellationToken ct = default)
     {
         var t = _options.Tutor;

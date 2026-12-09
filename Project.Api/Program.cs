@@ -97,6 +97,8 @@ namespace Project.Api
                 builder.Services.AddSingleton(Project.Api.Services.Ai.AiSetup.Create(builder.Configuration, builder.Environment));
                 builder.Services.AddScoped<Project.Api.Services.Ai.AiExplanationStore>();
                 builder.Services.AddScoped<Project.Api.Services.Ai.AiTutorService>();   // To-be T28
+                builder.Services.AddScoped<Project.Api.Services.Ai.AiQuestionDraftService>();   // To-be T29
+                builder.Services.AddScoped<Project.Api.Services.ExamBlueprintService>();   // To-be T29
                 builder.Services.AddScoped<Project.Application.Interfaces.Services.IExamVariantService, Project.Api.Services.ExamVariantStore>();
                 builder.Services.AddSingleton<IVerificationEmailSender, VerificationEmailSender>();
                 builder.Services.AddHostedService<ExpiredAccessTokenCleanupService>();

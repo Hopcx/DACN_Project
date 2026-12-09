@@ -9,7 +9,12 @@ public class AiArtifact
 {
     public Guid Id { get; set; }
     public string Kind { get; set; } = KindOptionExplanation;
-    public int QuestionId { get; set; }
+    /// <summary>To-be T29: null chỉ với nháp câu AI không tạo được câu nào (lỗi đã tính tiền / toàn câu trùng) — vẫn ghi chi phí.</summary>
+    public int? QuestionId { get; set; }
+    /// <summary>To-be T29: môn của lần sinh nháp câu (questionDraft); null với loại khác.</summary>
+    public int? SubjectId { get; set; }
+    /// <summary>To-be T29: một lần gọi AI sinh nhiều câu → các dòng cùng BatchId (hạn mức ngày đếm theo lần gọi).</summary>
+    public Guid? BatchId { get; set; }
     public string Status { get; set; } = StatusDraft;
     public string Model { get; set; } = null!;
     public string PromptVersion { get; set; } = null!;
@@ -35,6 +40,7 @@ public class AiArtifact
 
     public const string KindOptionExplanation = "optionExplanation";
     public const string KindTutorHint = "tutorHint";   // To-be T28
+    public const string KindQuestionDraft = "questionDraft";   // To-be T29: câu do AI soạn (draft → approved | rejected)
     public const string StatusDraft = "draft";
     public const string StatusApproved = "approved";
     public const string StatusRejected = "rejected";
