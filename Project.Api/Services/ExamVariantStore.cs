@@ -49,7 +49,9 @@ public sealed class ExamVariantStore(ProjectDACNDbContext db) : IExamVariantServ
             dto.QuestionIds.Any(x => x <= 0) || dto.RandomSelections.Any(x => x.Count <= 0 || x.QuestionLevelId < 1))
             throw new ArgumentException("Dữ liệu mã đề không hợp lệ.");
 
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        // To-be T29: tạo nhiều mã đề từ ma trận trong MỘT transaction của người gọi → dùng chung transaction đang mở
+        await using var transaction = db.Database.CurrentTransaction == null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable) : null;
         var exam = await db.Exams.FirstOrDefaultAsync(x => x.Id == examId && x.Status != 255)
             ?? throw new KeyNotFoundException("Bài thi không tồn tại.");
         if (exam.NumberOfQuestions <= 0 || !double.IsFinite(exam.MaximmumMark) || exam.MaximmumMark <= 0)
@@ -140,7 +142,7 @@ public sealed class ExamVariantStore(ProjectDACNDbContext db) : IExamVariantServ
         foreach (var questionId in selected)
             detail.ExamDetailQuestions.Add(new ExamDetailQuestion { QuestionId = questionId, Point = point });
         await db.SaveChangesAsync();
-        await transaction.CommitAsync();
+        if (transaction != null) await transaction.CommitAsync();
         return Map(detail);
     }
 

@@ -48,8 +48,16 @@ public sealed class AiExplanationStore
     public async Task<long> MonthSpentMicroUsdAsync(DateTime now) =>
         await _db.AiArtifacts.Where(x => x.CreatedAtUtc >= MonthStart(now)).SumAsync(x => (long?)x.CostMicroUsd) ?? 0;
 
-    private async Task<int> TodayUsedAsync(Guid actor, DateTime now) =>
-        await _db.AiArtifacts.CountAsync(x => x.CreatedBy == actor && x.Kind == AiArtifact.KindOptionExplanation && x.CreatedAtUtc >= now.Date);
+    private Task<int> TodayUsedAsync(Guid actor, DateTime now) => TeacherCallsTodayAsync(_db, actor, now);
+
+    /// <summary>
+    /// Lượt gọi AI của giảng viên trong ngày UTC (hạn mức Ai:PerUserDailyLimit chung): mỗi nháp lời giải phương án là một lượt;
+    /// To-be T29 (Q29-12 a): mỗi lần soạn nháp câu (một BatchId, dù tạo nhiều câu) là một lượt.
+    /// </summary>
+    public static async Task<int> TeacherCallsTodayAsync(ProjectDACNDbContext db, Guid actor, DateTime now) =>
+        await db.AiArtifacts.CountAsync(x => x.CreatedBy == actor && x.Kind == AiArtifact.KindOptionExplanation && x.CreatedAtUtc >= now.Date) +
+        await db.AiArtifacts.Where(x => x.CreatedBy == actor && x.Kind == AiArtifact.KindQuestionDraft && x.CreatedAtUtc >= now.Date)
+            .Select(x => x.BatchId).Distinct().CountAsync();
 
     public async Task<AiStatusView> StatusAsync(Guid actor, bool admin)
     {
@@ -91,7 +99,7 @@ public sealed class AiExplanationStore
     }
 
     private static AiArtifactView View(AiArtifact a, bool cached) =>
-        new(a.Id, a.QuestionId, a.Status, a.Model, a.PromptVersion, AiOutput.Deserialize(a.ContentJson), AiCost.Usd(a.CostMicroUsd),
+        new(a.Id, a.QuestionId!.Value, a.Status, a.Model, a.PromptVersion, AiOutput.Deserialize(a.ContentJson), AiCost.Usd(a.CostMicroUsd),
             DateTime.SpecifyKind(a.CreatedAtUtc, DateTimeKind.Utc), cached);
 
     /// <param name="allowCall">Chống bấm liên tục (review N5): chỉ hỏi khi sắp gọi AI thật — lượt trúng cache không bị tính.</param>
@@ -175,7 +183,7 @@ public sealed class AiExplanationStore
         if (artifact.Status != AiArtifact.StatusDraft) throw new AiRequestException(409, "AI_ARTIFACT_NOT_DRAFT");
         // Review N1: khóa câu như SetExplanationsAsync để không chen với PUT câu hỏi đang dựng lại đáp án
         await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM dbo.Questions WITH (UPDLOCK, ROWLOCK) WHERE Id = {artifact.QuestionId}");
-        var question = await LoadQuestionAsync(artifact.QuestionId, tracking: true);
+        var question = await LoadQuestionAsync(artifact.QuestionId!.Value, tracking: true);
         var draftIds = AiOutput.Deserialize(artifact.ContentJson).Select(x => x.AnswerId).ToHashSet();
         if (!draftIds.IsSubsetOf(Active(question).Select(x => x.Id))) throw new AiRequestException(409, "AI_ARTIFACT_STALE");
         var resolved = Resolve(question, request);
@@ -189,7 +197,7 @@ public sealed class AiExplanationStore
         try { await _db.SaveChangesAsync(); }
         catch (DbUpdateConcurrencyException) { throw new AiRequestException(409, "AI_ARTIFACT_STALE"); }
         await tx.CommitAsync();
-        return artifact.QuestionId;
+        return artifact.QuestionId!.Value;
     }
 
     public async Task<int> RejectAsync(Guid artifactId, Guid actor)
@@ -238,10 +246,18 @@ public sealed class AiExplanationStore
                 Input = g.Sum(x => (long)x.InputTokens), Output = g.Sum(x => (long)x.OutputTokens) })
             .ToListAsync();
         var spent = rows.Sum(x => x.Cost);
+        // T29: nháp câu ghi mỗi câu một dòng — "lượt gọi" của loại này là số lần gọi (BatchId), không phải số dòng
+        var draftUsage = await AiQuestionDraftService.UsageAsync(_db, start);
+        var draftCallsByModel = await _db.AiArtifacts.AsNoTracking()
+            .Where(x => x.Kind == AiArtifact.KindQuestionDraft && x.CreatedAtUtc >= start)
+            .GroupBy(x => x.Model).Select(g => new { Model = g.Key, Calls = g.Select(x => x.BatchId).Distinct().Count() })
+            .ToDictionaryAsync(x => x.Model, x => x.Calls);
+        int Calls(IEnumerable<int> nonDraftRows, int draftCalls) => nonDraftRows.Sum() + draftCalls;
         return new
         {
             month = start.ToString("yyyy-MM"), enabled = _ai.Enabled, model = _ai.Options.Model,
-            budgetUsd = _ai.Options.MonthlyBudgetUsd, spentUsd = AiCost.Usd(spent), calls = rows.Sum(x => x.Calls),
+            budgetUsd = _ai.Options.MonthlyBudgetUsd, spentUsd = AiCost.Usd(spent),
+            calls = Calls(rows.Where(x => x.Kind != AiArtifact.KindQuestionDraft).Select(x => x.Calls), draftUsage.Calls),
             // T27: đếm nháp lời giải phương án; T28: gia sư AI tách riêng (tutorCalls / tutorCostUsd)
             drafts = rows.Where(x => x.Kind == AiArtifact.KindOptionExplanation && x.Status == AiArtifact.StatusDraft).Sum(x => x.Calls),
             approved = rows.Where(x => x.Kind == AiArtifact.KindOptionExplanation && x.Status == AiArtifact.StatusApproved).Sum(x => x.Calls),
@@ -249,7 +265,9 @@ public sealed class AiExplanationStore
             tutorModel = _ai.Options.Tutor.Model,
             tutorCalls = rows.Where(x => x.Kind == AiArtifact.KindTutorHint).Sum(x => x.Calls),
             tutorCostUsd = AiCost.Usd(rows.Where(x => x.Kind == AiArtifact.KindTutorHint).Sum(x => x.Cost)),
-            byModel = rows.GroupBy(x => x.Model).Select(g => new { model = g.Key, calls = g.Sum(x => x.Calls), costUsd = AiCost.Usd(g.Sum(x => x.Cost)),
+            questionDrafts = draftUsage,   // To-be T29
+            byModel = rows.GroupBy(x => x.Model).Select(g => new { model = g.Key,
+                calls = Calls(g.Where(x => x.Kind != AiArtifact.KindQuestionDraft).Select(x => x.Calls), draftCallsByModel.GetValueOrDefault(g.Key)), costUsd = AiCost.Usd(g.Sum(x => x.Cost)),
                 inputTokens = g.Sum(x => x.Input), outputTokens = g.Sum(x => x.Output) }).OrderByDescending(x => x.costUsd).ToList()
         };
     }

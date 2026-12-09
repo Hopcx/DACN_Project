@@ -62,5 +62,39 @@ public sealed class FakeAiGateway : IAiGateway
         return Task.FromResult(new AiCallResult<TutorHint>(hint, ModelName, 800, 400, 0));
     }
 
+    /// <summary>
+    /// To-be T29: soạn nháp câu giả, xác định theo đầu vào (cùng yêu cầu → cùng câu, để kiểm lọc trùng). Ghi chú chứa "[ai-refuse]" →
+    /// AI_REFUSED (đã tính 1500 vào / 20 ra); "[ai-bad]" → AI_BAD_OUTPUT (1500 / 2000); "[ai-dup]" → mọi câu là "Câu trùng thử nghiệm T29";
+    /// thành công 1500 vào / 2000 ra. Phương án sai đầu tiên gắn hiểu sai đầu tiên trong danh sách (nếu có).
+    /// </summary>
+    public Task<AiCallResult<IReadOnlyList<AiDraftQuestion>>> GenerateQuestionDraftsAsync(QuestionDraftRequest request, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _calls);
+        var note = request.Note ?? "";
+        if (note.Contains("[ai-refuse]", StringComparison.Ordinal))
+            throw new AiGatewayException("AI_REFUSED", usage: new AiCallUsage(ModelName, 1500, 20, 0));
+        var misconception = request.Misconceptions.OrderBy(x => x.Id).Select(x => (int?)x.Id).FirstOrDefault() ?? 0;
+        object Option(string content, bool correct, int mis = 0) =>
+            new { content, isCorrect = correct, explanation = $"[Thử nghiệm] \"{content}\" {(correct ? "đúng" : "sai")}.", misconceptionId = mis };
+        var questions = Enumerable.Range(1, request.Count).Select(i => new
+        {
+            content = note.Contains("[ai-dup]", StringComparison.Ordinal) ? "Câu trùng thử nghiệm T29"
+                : $"[Thử nghiệm] Câu {i} ({request.Chapter ?? "mọi chương"} / {request.Level}): {Short(note)}",
+            explanation = "[Thử nghiệm] Lời giải câu.",
+            options = request.QuestionTypeId switch
+            {
+                1 => new[] { Option("Đúng", true), Option("Sai", false, misconception) },
+                3 => new[] { Option($"Phương án A{i}", true), Option($"Phương án B{i}", true), Option($"Phương án C{i}", false, misconception), Option($"Phương án D{i}", false) },
+                _ => new[] { Option($"Phương án A{i}", true), Option($"Phương án B{i}", false, misconception), Option($"Phương án C{i}", false), Option($"Phương án D{i}", false) }
+            }
+        });
+        var json = note.Contains("[ai-bad]", StringComparison.Ordinal) ? "{\"questions\":[]}"
+            : System.Text.Json.JsonSerializer.Serialize(new { questions });
+        IReadOnlyList<AiDraftQuestion> items;
+        try { items = AiQuestionDraftOutput.Parse(json, request); }
+        catch (AiGatewayException e) { throw new AiGatewayException(e.Code, usage: new AiCallUsage(ModelName, 1500, 2000, 0)); }
+        return Task.FromResult(new AiCallResult<IReadOnlyList<AiDraftQuestion>>(items, ModelName, 1500, 2000, 0));
+    }
+
     private static string Short(string s) => s.Length <= 40 ? s : s[..40] + "…";
 }

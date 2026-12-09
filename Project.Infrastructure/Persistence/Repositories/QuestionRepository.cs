@@ -61,7 +61,21 @@ namespace Project.Infrastructure.Persistence.Repositories
             var used = await _context.ExamDetailQuestions.Where(x => ids.Contains(x.QuestionId))
                 .Select(x => x.QuestionId).Distinct().ToListAsync();
             foreach (var question in questions) question.IsUsedInExam = used.Contains(question.Id);
+            var origins = await AiOriginsAsync(ids);
+            foreach (var question in questions) question.AiOrigin = origins.GetValueOrDefault(question.Id);
             return questions;
+        }
+
+        /// <summary>To-be T29: nguồn AI theo nháp câu mới nhất chưa bị bỏ (draft → "aiDraft", approved → "ai").</summary>
+        private async Task<Dictionary<int, string>> AiOriginsAsync(List<int> ids)
+        {
+            if (ids.Count == 0) return new();
+            var rows = await _context.AiArtifacts.AsNoTracking()
+                .Where(a => a.Kind == AiArtifact.KindQuestionDraft && a.QuestionId != null && ids.Contains(a.QuestionId.Value) &&
+                    (a.Status == AiArtifact.StatusDraft || a.Status == AiArtifact.StatusApproved))
+                .Select(a => new { QuestionId = a.QuestionId!.Value, a.Status, a.CreatedAtUtc }).ToListAsync();
+            return rows.GroupBy(x => x.QuestionId).ToDictionary(g => g.Key,
+                g => g.Any(x => x.Status == AiArtifact.StatusApproved) ? "ai" : "aiDraft");
         }
 
         public async Task<Question> GetQuestionByIdAsync(int id)
@@ -69,7 +83,10 @@ namespace Project.Infrastructure.Persistence.Repositories
             var question = await _context.Questions.Include(x => x.Answers).Include(x => x.QuestionTags).Include(x => x.QuestionMedia).ThenInclude(x => x.Media).Include(x => x.Group).AsSplitQuery()
                 .AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (question != null)
+            {
                 question.IsUsedInExam = await _context.ExamDetailQuestions.AnyAsync(x => x.QuestionId == id);
+                question.AiOrigin = (await AiOriginsAsync([id])).GetValueOrDefault(id);
+            }
             return question;
         }
 
@@ -149,6 +166,18 @@ namespace Project.Infrastructure.Persistence.Repositories
                     await _context.QuestionAnswers.AnyAsync(x => x.QuestionId == id.Value))
                     return null;
                 previousStatus = question.Status;   // T19 (nợ L2): để controller phân loại audit, không đọc thêm lần nữa
+                // To-be T29 (Q29-10 a): câu AI chỉ được kích hoạt qua nút Duyệt (gắn hiểu sai gợi ý, ghi nguồn gốc).
+                // Review R1: câu AI đã bị "Bỏ" (artifact rejected, chưa từng duyệt) cũng không được bật lại qua form/nút "Hiện".
+                var draftStates = await _context.AiArtifacts.AsNoTracking()
+                    .Where(a => a.QuestionId == id.Value && a.Kind == AiArtifact.KindQuestionDraft).Select(a => a.Status).ToListAsync();
+                var aiApproved = draftStates.Contains(AiArtifact.StatusApproved);
+                if (incoming.Status == 1 && question.Status != 1 && draftStates.Count > 0 && !aiApproved)
+                    throw new QuestionMetadataException(draftStates.Contains(AiArtifact.StatusDraft)
+                        ? "AI_DRAFT_NOT_APPROVED: câu do AI soạn chưa được duyệt — lưu ở trạng thái ngừng rồi bấm \"Duyệt\"."
+                        : "AI_DRAFT_DISCARDED: câu do AI soạn đã bị bỏ, không thể dùng lại — hãy tạo câu mới.");
+                // Review N4: câu AI còn chờ duyệt không được đổi môn (danh sách chờ duyệt/hậu kiểm theo môn của lần soạn)
+                if (draftStates.Contains(AiArtifact.StatusDraft) && !aiApproved && incoming.SubjectId != question.SubjectId)
+                    throw new QuestionMetadataException("AI_DRAFT_SUBJECT_LOCKED: câu AI đang chờ duyệt không được đổi môn — duyệt hoặc bỏ trước.");
                 question.Content = incoming.Content;
                 question.Status = incoming.Status;
                 question.SubjectId = incoming.SubjectId;

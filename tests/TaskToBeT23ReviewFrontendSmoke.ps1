@@ -67,6 +67,8 @@ finally {
     function Clean([string]$query) { try { Sql $query | Out-Null } catch { Write-Warning "Dọn lỗi: $($_.Exception.Message)" } }
     $users = "SELECT Id FROM dbo.Users WHERE Email=N'$email'"
     $subjects = "SELECT Id FROM dbo.Subjects WHERE Name=N'$subjectName'"
+    # T28: trang xem lại ghi AiTutorEvents ("shown") — xóa trước câu/người dùng (khóa ngoại)
+    Clean "DELETE te FROM dbo.AiTutorEvents te JOIN dbo.Questions q ON q.Id=te.QuestionId WHERE q.SubjectId IN ($subjects); DELETE dbo.AiTutorEvents WHERE UserId IN ($users);"
     Clean "DELETE dbo.ReviewCardSources WHERE UserId IN ($users); DELETE dbo.ReviewCards WHERE UserId IN ($users);"
     Clean "DELETE dbo.QuestionOutcomes WHERE UserId IN ($users); DELETE dbo.ReviewFlags WHERE UserId IN ($users); DELETE dbo.PracticeSessions WHERE UserId IN ($users);"
     Clean "DELETE a FROM dbo.Answers a JOIN dbo.Questions q ON q.Id=a.QuestionId WHERE q.SubjectId IN ($subjects); DELETE dbo.Questions WHERE SubjectId IN ($subjects);"

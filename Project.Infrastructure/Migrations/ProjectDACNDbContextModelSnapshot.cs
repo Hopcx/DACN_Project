@@ -31,6 +31,9 @@ namespace Project.Infrastructure.Migrations
                     b.Property<string>("ApprovedContentJson")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("CacheReadTokens")
                         .HasColumnType("int");
 
@@ -74,7 +77,7 @@ namespace Project.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
-                    b.Property<int>("QuestionId")
+                    b.Property<int?>("QuestionId")
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("ReviewedAtUtc")
@@ -93,6 +96,9 @@ namespace Project.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<int?>("SubjectId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAtUtc");
@@ -105,9 +111,15 @@ namespace Project.Infrastructure.Migrations
 
                     b.HasIndex("QuestionId", "Kind", "SelectionKey");
 
+                    b.HasIndex("SubjectId", "Kind", "Status");
+
                     b.ToTable("AiArtifacts", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AiArtifacts_Kind", "[Kind] IN (N'optionExplanation',N'tutorHint')");
+                            t.HasCheckConstraint("CK_AiArtifacts_Draft", "[Kind] <> N'questionDraft' OR ([SubjectId] IS NOT NULL AND [BatchId] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AiArtifacts_Kind", "[Kind] IN (N'optionExplanation',N'tutorHint',N'questionDraft')");
+
+                            t.HasCheckConstraint("CK_AiArtifacts_Question", "[QuestionId] IS NOT NULL OR [Kind] = N'questionDraft'");
 
                             t.HasCheckConstraint("CK_AiArtifacts_Status", "[Status] IN (N'draft',N'approved',N'rejected',N'flagged',N'hidden')");
 
@@ -810,6 +822,64 @@ namespace Project.Infrastructure.Migrations
                     b.HasIndex("VoidedByUserId");
 
                     b.ToTable("ExamAttemptSubmissions", (string)null);
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.ExamBlueprint", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AllowExposed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("CellsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ExamId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ExposureDays")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MaxOverlapPercent")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("TargetP")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("decimal(4,3)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("VariantCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("ExamId")
+                        .IsUnique();
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("ExamBlueprints", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExamBlueprints_Params", "[ExposureDays] BETWEEN 0 AND 3650 AND [VariantCount] BETWEEN 1 AND 10 AND ([TargetP] IS NULL OR [TargetP] BETWEEN 0 AND 1) AND ([MaxOverlapPercent] IS NULL OR [MaxOverlapPercent] BETWEEN 0 AND 100)");
+                        });
                 });
 
             modelBuilder.Entity("Project.Domain.Entities.ExamDetail", b =>
@@ -2429,12 +2499,16 @@ namespace Project.Infrastructure.Migrations
                     b.HasOne("Project.Domain.Entities.Question", null)
                         .WithMany()
                         .HasForeignKey("QuestionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Project.Domain.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Project.Domain.Entities.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -2687,6 +2761,26 @@ namespace Project.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Attempt");
+                });
+
+            modelBuilder.Entity("Project.Domain.Entities.ExamBlueprint", b =>
+                {
+                    b.HasOne("Project.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Project.Domain.Entities.Exam", null)
+                        .WithMany()
+                        .HasForeignKey("ExamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Project.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Project.Domain.Entities.ExamDetail", b =>
